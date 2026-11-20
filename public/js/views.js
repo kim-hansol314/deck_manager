@@ -152,14 +152,14 @@ export function renderCalc(st) {
   <section class="panel two">
     <div>
       <h3>훈재·특재 비교 계산기</h3>
-      <p class="help">파몰·구몰 확인용. 타자는 파1·정0.85·선0.4, 투수는 구1·변0.78.</p>
+      <p class="help">파몰·구몰 확인용. 타자는 파1·정0.85·선0.4, 투수는 선발 구1·변0.87·제0.22 / 불펜(중계·마무리) 구1·변0.72·제0.2.</p>
       <table class="grid compact">
         <thead><tr><th></th><th>파워</th><th>정확</th><th>선구</th><th>보정</th></tr></thead>
         <tbody>${[0, 1].map((i) => `<tr><th>타자 ${i + 1}</th><td>${num(`calc.compare.b.${i}.p`)}</td><td>${num(`calc.compare.b.${i}.c`)}</td><td>${num(`calc.compare.b.${i}.e`)}</td><td class="score">${out(`c.cmp.b.${i}`)}</td></tr>`).join('')}</tbody>
       </table>
       <table class="grid compact">
-        <thead><tr><th></th><th>구위</th><th>변화</th><th>보정</th></tr></thead>
-        <tbody>${[0, 1].map((i) => `<tr><th>투수 ${i + 1}</th><td>${num(`calc.compare.p.${i}.velo`)}</td><td>${num(`calc.compare.p.${i}.stuff`)}</td><td class="score">${out(`c.cmp.p.${i}`)}</td></tr>`).join('')}</tbody>
+        <thead><tr><th></th><th>역할</th><th>구위</th><th>변화</th><th>제구</th><th>보정</th></tr></thead>
+        <tbody>${[0, 1].map((i) => `<tr><th>투수 ${i + 1}</th><td>${sel(`calc.compare.p.${i}.role`, OPTIONS.pitcherRole, { label: '역할' })}</td><td>${num(`calc.compare.p.${i}.velo`)}</td><td>${num(`calc.compare.p.${i}.stuff`)}</td><td>${num(`calc.compare.p.${i}.control`)}</td><td class="score">${out(`c.cmp.p.${i}`)}</td></tr>`).join('')}</tbody>
       </table>
     </div>
     <div class="notes">
@@ -504,7 +504,7 @@ function mgrDbP(st) {
   return `
   <section class="panel">
     <div class="panel-head"><h3>투수 DB (보관함)</h3>${calcImportBtn('p')}</div>
-    <p class="help">셋포 75: 연도투수 구+3 · 180: 연도선수 +1 · 190: 연도투수 변+3, 구+1 (셋포55와의 합). 재분 확률은 변구만 반영합니다. 깡보정은 포지션 기준으로 SP는 선발(변×1 · 구×1.15 · 제×0.25), RP·CP는 불펜(변×0.9 · 구×1.25 · 제×0.25) 가중치와 잠재 점수를 씁니다. 라인업에서는 배치된 자리 기준입니다.</p>
+    <p class="help">셋포 75: 연도투수 구+3 · 180: 연도선수 +1 · 190: 연도투수 변+3, 구+1 (셋포55와의 합). 재분 확률은 변구만 반영하고, 훈재·특재 스탯은 구위 1 기준으로 선발 변0.87·제0.22, 불펜 변0.72·제0.2를 더합니다. 깡보정은 포지션 기준으로 SP는 선발(변×1 · 구×1.15 · 제×0.25), RP·CP는 불펜(변×0.9 · 구×1.25 · 제×0.25) 가중치와 잠재 점수를 씁니다. 라인업에서는 배치된 자리 기준입니다.</p>
     <div class="tbl-wrap tall"><table class="grid db">
       <thead>
         <tr class="grp"><th colspan="4">셋포·포틈</th><th colspan="5">기본 정보</th><th colspan="5">결과</th><th colspan="5">잠재</th><th colspan="8">투수 스킬</th><th colspan="6">재분 현황</th><th colspan="3">변화</th><th colspan="3">구위</th><th colspan="3">제구</th><th>기본</th></tr>

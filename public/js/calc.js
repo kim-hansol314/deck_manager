@@ -64,6 +64,11 @@ export const PITCH_W = { 선발: { c: 1, s: 1.15, ctl: 0.25 }, 불펜: { c: 0.9,
 // SP·선발·빈칸 → 선발, RP·CP·중계·마무리·불펜 → 불펜
 export const pitchRole = (pos) => (['RP', 'CP', '중계', '마무리', '불펜'].includes(s(pos)) ? '불펜' : '선발');
 const statPts = (b, w) => (b ? b.c * w.c + b.s * w.s + b.ctl * w.ctl : 0);
+// 훈재·특재 비교용: 구위를 1로 둔 비율 (선발 변 0.87·제 0.22 / 불펜 변 0.72·제 0.2)
+const trainValue = (stuff, velo, control, role) => {
+  const w = PITCH_W[role];
+  return n(velo) + n(stuff) * (w.c / w.s) + n(control) * (w.ctl / w.s);
+};
 
 // 국가대표(국에) / 포수리드 버프
 const buffBatter = (v) => ({ '5렙': 1.85, '6렙': 3.7 }[s(v)] || 0);
@@ -123,7 +128,7 @@ export function defaultCalc() {
     settings: { batterBuff: '6렙', pitcherBuff: '6렙', catcherLead: '6렙', tactic: '114', winTeam: '기본', chaseTeam: '기본' },
     batters: CALC_BATTER_POS.map(blankBatter),
     pitchers: CALC_PITCHER_POS.map(blankPitcher),
-    compare: { b: [{ p: '', c: '', e: '' }, { p: '', c: '', e: '' }], p: [{ velo: '', stuff: '' }, { velo: '', stuff: '' }] },
+    compare: { b: [{ p: '', c: '', e: '' }, { p: '', c: '', e: '' }], p: [0, 1].map(() => ({ role: '선발', velo: '', stuff: '', control: '' })) },
     // 선수 비교 칸 (타자 3명, 투수 3명)
     // 투수 비교 칸은 역할(선발/중계/마무리)에 따라 가중치가 달라서 역할을 따로 고름
     playerCmp: { b: [blankBatter(), blankBatter(), blankBatter()], p: [0, 1, 2].map(() => ({ ...blankPitcher(), role: '선발' })) },
@@ -208,7 +213,7 @@ export function computeCalc(st) {
     relayOrder: relayOrder(tac),
     compare: {
       b: (cmp.b || []).map((r) => n(r.p) + n(r.c) * 0.85 + n(r.e) * 0.4),
-      p: (cmp.p || []).map((r) => n(r.velo) + n(r.stuff) * 0.78),
+      p: (cmp.p || []).map((r) => trainValue(r.stuff, r.velo, r.control, pitchRole(r.role))),
     },
     playerCmp: {
       b: (pc.b || []).map((b) => batterScore(b, bBuff)),
@@ -448,16 +453,17 @@ export function computePitcherDB(r) {
   const score = stats[0] * w.c + stats[1] * w.s + stats[2] * w.ctl + skill + gak;
   const lv = BASE_SKILL_TYPES[T];
   const rawSkill = lv ? skillScore(SKILL_P, r.sk1, lv[0], r.pos) + skillScore(SKILL_P, r.sk2, lv[1], r.pos) + skillScore(SKILL_P, r.sk3, lv[2], r.pos) : 0;
-  const trn = [0, 1].map((k) => (tr[k] || [])[1]);
-  const spc = [0, 1].map((k) => (tr[k] || [])[2]);
-  const joined = (a) => (a.map(s).join('/') === '/' ? '' : a.map(s).join('/'));
+  // 훈련/특훈 [변화, 구위, 제구]. 확률은 기존 표대로 변구 합만, 스탯은 역할별 비율(구위 1 기준)
+  const trn = [0, 1, 2].map((k) => (tr[k] || [])[1]);
+  const spc = [0, 1, 2].map((k) => (tr[k] || [])[2]);
+  const joined = (a) => (a.every((v) => s(v) === '') ? '' : a.map(s).join('/'));
   return {
     score, stats, baseSums, skill, gak, rawSkill,
     rawSkillText: rawSkill === 0 || skill === 0 ? '' : `${round2(rawSkill)} / ${round2(skill)}`,
     skillProb: approxSafe(DATA.skillProbPitcher[left2(T)], rawSkill),
-    trainText: joined(trn), trainProb: approxSafe(DATA.trainProb[left2(T)], n(trn[0]) + n(trn[1])), trainStat: n(trn[0]) * 0.78 + n(trn[1]),
-    // 원본 AH 열은 "AJK74"(존재하지 않는 열) 오타 → 특재 변화*0.78 + 특재 구위로 수정
-    specialText: joined(spc), specialProb: exact(DATA.specialProb[T], n(spc[0]) + n(spc[1])), specialStat: n(spc[0]) * 0.78 + n(spc[1]),
+    trainText: joined(trn), trainProb: approxSafe(DATA.trainProb[left2(T)], n(trn[0]) + n(trn[1])), trainStat: trainValue(trn[0], trn[1], trn[2], role),
+    // 원본 AH 열은 "AJK74"(존재하지 않는 열) 오타 → 특재도 훈재와 같은 식으로 계산
+    specialText: joined(spc), specialProb: exact(DATA.specialProb[T], n(spc[0]) + n(spc[1])), specialStat: trainValue(spc[0], spc[1], spc[2], role),
   };
 }
 function approxSafe(rows, x) { const v = approx(rows, x); return v === undefined ? '' : v; }
