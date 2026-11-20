@@ -110,8 +110,20 @@ const gakjamPts = (v) => ({ C: 3, 'C+': 6.5, S: 10 }[s(v)] || 0);
 // 장억·침착은 선발/불펜 점수가 다름
 const longPts = (v, role) => (role === '불펜' ? { S: 6, SR: 8, 'SR+': 19 } : { S: 5, SR: 7, 'SR+': 16 })[s(v)] || 0;
 const calmPts = (v, role) => (role === '불펜' ? { S: 2, SR: 3, 'SR+': 6 } : { S: 3, SR: 4, 'SR+': 9 })[s(v)] || 0;
-// 발사각(13~25) + 파워 기준치 이상일 때 보너스
-const LAUNCH_TABLE = { 13: [169, 1], 14: [166, 2], 15: [163, 3], 16: [160, 4], 17: [163, 4.5], 18: [166, 5], 19: [169, 5], 20: [172, 5], 21: [175, 5], 22: [178, 5], 23: [181, 5], 24: [184, 5], 25: [187, 5] };
+// 발사각 보너스 (deck-manager v11 기준)
+//  필요 파워: 13~16도 162, 17도부터 1도마다 +3 (17도 165, 18도 168 …)
+//  보너스: 13~14도 +3, 15~18도 +7, 19도 이상 +5
+//  스킬점수 45점 이상이면 파워에 +1 (3점마다 +1 더: 45→+1, 48→+2, 51→+3 …)을 더해 필요 파워를 넘었는지 봄
+export function launchInfo(angle, power, skill) {
+  const la = n(angle);
+  if (la < 13) return null;
+  const need = la <= 16 ? 162 : 162 + (la - 16) * 3;
+  const pts = la <= 14 ? 3 : la <= 18 ? 7 : 5;
+  const sk = Math.round(n(skill) * 100) / 100;
+  const adj = sk < 45 ? 0 : Math.floor((sk - 45) / 3 + 1e-9) + 1;
+  const ok = n(power) + adj >= need;
+  return { need, pts, adj, ok, bonus: ok ? pts : 0, margin: n(power) + adj - need };
+}
 
 export const CALC_BATTER_POS = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 export const CALC_PITCHER_POS = ['1SP', '2SP', '3SP', '4SP', '5SP', '1RP', '2RP', '3RP', '4RP', '5RP', '6RP', 'CP'];
@@ -143,10 +155,10 @@ function batterScore(b, bBuff) {
   const contact = has(b.contact) ? n(b.contact) + bonus : 0;
   const eye = has(b.eye) ? n(b.eye) + bonus : 0;
   const pat = has(b.patience) ? n(b.patience) + bonus : 0;
-  const L = LAUNCH_TABLE[n(b.launch)];
-  const launchBonus = L && power >= L[0] ? L[1] : 0;
+  const L = launchInfo(b.launch, power, b.skill);
+  const launchBonus = L ? L.bonus : 0;
   const score = power + contact * 0.85 + eye * 0.4 + pat * 0.15 + n(b.skill) - n(b.white) * 1.5 - n(b.cold) * 3
-    + fullSwingPts(b.fullSwing) + clutchPts(b.clutch) + gakjamPts(b.gakjam) - (b.leftBat ? 2.5 : 0) + bBuff + launchBonus;
+    + fullSwingPts(b.fullSwing) + clutchPts(b.clutch) + gakjamPts(b.gakjam) - (b.leftBat ? 4 : 0) + bBuff + launchBonus;
   return { bonus, power, contact, eye, patience: pat, launchBonus, score };
 }
 
@@ -417,7 +429,8 @@ export function computeBatterDB(r) {
   const skill = skillScore(SKILL_B, r.sk1, r.lv1) + skillScore(SKILL_B, r.sk2, r.lv2) + skillScore(SKILL_B, r.sk3, r.lv3);
   const pf = (v) => (r.potteum ? Math.max(0, v) : v);
   const gak = pf(potential(r.full, 0)) + pf(potential(r.clutch, 1)) + potential(r.gakjam, 4);
-  const score = stats[0] + stats[1] * 0.85 + stats[2] * 0.4 + stats[3] * 0.15 + skill + gak - 1.25 * n(r.white) - 2.5 * n(r.cold) - (s(r.hand) === '좌' ? 2 : 0);
+  // 흰존 −1.5 · 콜존 −3 · 좌타 −4 (계산기·라인업과 같은 기준)
+  const score = stats[0] + stats[1] * 0.85 + stats[2] * 0.4 + stats[3] * 0.15 + skill + gak - 1.5 * n(r.white) - 3 * n(r.cold) - (s(r.hand) === '좌' ? 4 : 0);
   const lv = BASE_SKILL_TYPES[T];
   const rawSkill = lv ? skillScore(SKILL_B, r.sk1, lv[0]) + skillScore(SKILL_B, r.sk2, lv[1]) + skillScore(SKILL_B, r.sk3, lv[2]) : 0;
   const trn = [0, 1, 2, 3].map((k) => (tr[k] || [])[1]);
@@ -541,13 +554,13 @@ export function computeManager(st) {
     const stats = [0, 1, 2, 3].map((k) => (c ? c.baseSums[k] : 0) + set[k] + pt[k] + n(lk[keys[k]]) + (isCap ? n(cb[keys[k]]) : 0) + n(syn.live) + n(syn.impact));
     const skill = c ? c.skill : 0;
     const gak = c ? c.gak : 0;
-    const leftPen = r && s(r.hand) === '좌' ? -2.5 : 0;
+    const leftPen = r && s(r.hand) === '좌' ? -4 : 0;
     const zonePen = r ? n(r.white) * -1.5 + n(r.cold) * -3 : 0;
-    const la = r ? n(r.launch) : 0;
-    const thr = la < 13 ? 'X' : Math.abs(16 - la) * 3 + 160;
-    const lpts = thr === 'X' ? 0 : Math.min(5, la <= 16 ? la - 12 : 4 + (la - 16) * 0.5);
-    const lBonus = thr === 'X' ? 0 : stats[0] >= thr ? lpts : 0;
-    const launchText = thr === 'X' ? 'NO BONUS' : stats[0] >= thr ? `O (${lpts}점) / +${round2(stats[0] - thr)}` : `X (${lpts}점) / -${round2(thr - stats[0])}`;
+    const LA = launchInfo(r ? r.launch : 0, stats[0], skill);
+    const lBonus = LA ? LA.bonus : 0;
+    // 예: "O (7점) / +3" — 여유(파워 + 스킬 보정 − 필요 파워), 스킬 보정이 있으면 함께 표시
+    const adjTxt = LA && LA.adj ? ` (스킬+${LA.adj})` : '';
+    const launchText = !LA ? 'NO BONUS' : LA.ok ? `O (${LA.pts}점) / +${round2(LA.margin)}${adjTxt}` : `X (${LA.pts}점) / -${round2(-LA.margin)}${adjTxt}`;
     const score = stats[0] + stats[1] * 0.85 + stats[2] * 0.4 + stats[3] * 0.15 + skill + zonePen + gak + leftPen + bBuff + lBonus;
     return {
       found: !!r, type: f, awaken: g, year: h, stats, skill, gak, set, pt, launchText, lBonus, leftPen, zonePen, score,
