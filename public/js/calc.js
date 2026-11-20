@@ -48,6 +48,7 @@ export const OPTIONS = {
   grade: ['-', 'E', 'D', 'D+', 'C', 'C+', 'B', 'B+', 'A', 'A+', 'S', 'S+', 'SS', 'SS+', 'SR', 'SR+'],
   batterPos: ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'],
   pitcherPos: ['SP', 'RP', 'CP'],
+  pitcherRole: ['선발', '중계', '마무리'],
   hand: ['좌', '우', '양'],
   ox: ['O', 'X'],
   side: ['', '좌', '우'],
@@ -55,10 +56,22 @@ export const OPTIONS = {
   rpRoles: ['승리1', '승리2', '셋업1', '셋업2', '추격1', '추격2', '추격3', '추격4', '롱릴1', '롱릴2', '롱릴3', '롱릴4'],
 };
 
+// ---------------------------------------------------------------------
+//  투수 가중치 (2026년 10월~, deck-manager.vercel.app v11 기준)
+//  선발과 불펜(중계·마무리)의 변화·구위 가중치가 다르고 제구가 들어감. 좌완 보너스 없음.
+// ---------------------------------------------------------------------
+export const PITCH_W = { 선발: { c: 1, s: 1.15, ctl: 0.25 }, 불펜: { c: 0.9, s: 1.25, ctl: 0.25 } };
+// SP·선발·빈칸 → 선발, RP·CP·중계·마무리·불펜 → 불펜
+export const pitchRole = (pos) => (['RP', 'CP', '중계', '마무리', '불펜'].includes(s(pos)) ? '불펜' : '선발');
+const statPts = (b, w) => (b ? b.c * w.c + b.s * w.s + b.ctl * w.ctl : 0);
+
 // 국가대표(국에) / 포수리드 버프
 const buffBatter = (v) => ({ '5렙': 1.85, '6렙': 3.7 }[s(v)] || 0);
-const buffPitcher = (v) => ({ '5렙': 2.4, '6렙': 4.8 }[s(v)] || 0);
-const buffCatcher = (v) => ({ '5렙': 1.05, '6렙': 2.4, '7렙': 2.4, '8렙': 3.45, '9렙': 3.45, '10렙': 4.8 }[s(v)] || 0);
+// 투수 버프는 스탯 상승치(변화 c · 구위 s · 제구 ctl)에 역할별 가중치를 곱함. 포수리드는 ×0.9
+const NAT_PITCH = { '5렙': { c: 1, s: 1, ctl: 0 }, '6렙': { c: 2, s: 2, ctl: 0 } };
+const CATCH_LEAD = { '5렙': { c: 1, s: 0, ctl: 1 }, '6렙': { c: 1, s: 1, ctl: 1 }, '7렙': { c: 1, s: 1, ctl: 1 }, '8렙': { c: 2, s: 1, ctl: 1 }, '9렙': { c: 2, s: 1, ctl: 2 }, '10렙': { c: 2, s: 2, ctl: 2 } };
+const buffPitcher = (v, role) => statPts(NAT_PITCH[s(v)], PITCH_W[role]);
+const buffCatcher = (v, role) => statPts(CATCH_LEAD[s(v)], PITCH_W[role]) * 0.9;
 
 // =====================================================================
 //  1) VBA 매크로 (Sheet1.Worksheet_Change → POTMBonus)
@@ -89,9 +102,9 @@ export function potmBonus(item) {
 const fullSwingPts = (v) => ({ S: 5, SR: 7, 'SR+': 14 }[s(v)] || 0);
 const clutchPts = (v) => ({ S: 4, SR: 5, 'SR+': 10 }[s(v)] || 0);
 const gakjamPts = (v) => ({ C: 3, 'C+': 6.5, S: 10 }[s(v)] || 0);
-const longPts = (v) => ({ S: 5, SR: 7, 'SR+': 16 }[s(v)] || 0);
-// 침착 SR+ : 1SP~5RP 행은 9점, 6RP·CP 행은 원본 수식상 8점
-const calmPts = (v, srPlus) => ({ S: 3, SR: 4, 'SR+': srPlus }[s(v)] || 0);
+// 장억·침착은 선발/불펜 점수가 다름
+const longPts = (v, role) => (role === '불펜' ? { S: 6, SR: 8, 'SR+': 19 } : { S: 5, SR: 7, 'SR+': 16 })[s(v)] || 0;
+const calmPts = (v, role) => (role === '불펜' ? { S: 2, SR: 3, 'SR+': 6 } : { S: 3, SR: 4, 'SR+': 9 })[s(v)] || 0;
 // 발사각(13~25) + 파워 기준치 이상일 때 보너스
 const LAUNCH_TABLE = { 13: [169, 1], 14: [166, 2], 15: [163, 3], 16: [160, 4], 17: [163, 4.5], 18: [166, 5], 19: [169, 5], 20: [172, 5], 21: [175, 5], 22: [178, 5], 23: [181, 5], 24: [184, 5], 25: [187, 5] };
 
@@ -103,7 +116,7 @@ export function relayOrder(tactic) {
 }
 
 export const blankBatter = (pos = '') => ({ pos, name: '', power: '', contact: '', eye: '', patience: '', skill: '', white: 0, cold: 0, fullSwing: '범부', clutch: '범부', gakjam: '개방X', leftBat: false, launch: '', potm: '' });
-export const blankPitcher = (pos = '') => ({ pos, name: '', stuff: '', velo: '', skill: '', long: '범부', calm: '범부', gakjam: '개방X', lefty: false, potm: '' });
+export const blankPitcher = (pos = '') => ({ pos, name: '', stuff: '', velo: '', control: '', skill: '', long: '범부', calm: '범부', gakjam: '개방X', lefty: false, potm: '' });
 
 export function defaultCalc() {
   return {
@@ -112,7 +125,8 @@ export function defaultCalc() {
     pitchers: CALC_PITCHER_POS.map(blankPitcher),
     compare: { b: [{ p: '', c: '', e: '' }, { p: '', c: '', e: '' }], p: [{ velo: '', stuff: '' }, { velo: '', stuff: '' }] },
     // 선수 비교 칸 (타자 3명, 투수 3명)
-    playerCmp: { b: [blankBatter(), blankBatter(), blankBatter()], p: [blankPitcher(), blankPitcher(), blankPitcher()] },
+    // 투수 비교 칸은 역할(선발/중계/마무리)에 따라 가중치가 달라서 역할을 따로 고름
+    playerCmp: { b: [blankBatter(), blankBatter(), blankBatter()], p: [0, 1, 2].map(() => ({ ...blankPitcher(), role: '선발' })) },
   };
 }
 
@@ -131,27 +145,28 @@ function batterScore(b, bBuff) {
   return { bonus, power, contact, eye, patience: pat, launchBonus, score };
 }
 
-// 투수 한 명의 보정스탯 (calmSrPlus: 침착 SR+ 점수, tactic: 중계 전술 보너스)
-function pitcherScore(p, pBuff, cBuff, calmSrPlus = 9, tactic = 0) {
+// 투수 한 명의 보정스탯 (role: 선발/불펜, natPitch·catchLead: 국에·포수리드 단계, tactic: 중계 전술 보너스)
+function pitcherScore(p, natPitch, catchLead, role = '선발', tactic = 0) {
+  const w = PITCH_W[role];
   const bonus = potmBonus(p.potm);
   const has = (v) => s(v) !== '';
   const stuff = has(p.stuff) ? n(p.stuff) + bonus : 0;
   const velo = has(p.velo) ? n(p.velo) + bonus : 0;
-  const score = stuff * 1.05 + velo * 1.35 + n(p.skill) + longPts(p.long) + calmPts(p.calm, calmSrPlus)
-    + (p.lefty ? 1 : 0) + gakjamPts(p.gakjam) + pBuff + cBuff + tactic;
-  return { bonus, stuff, velo, tactic, score };
+  const control = has(p.control) ? n(p.control) + bonus : 0;
+  const score = stuff * w.c + velo * w.s + control * w.ctl + n(p.skill) + longPts(p.long, role) + calmPts(p.calm, role)
+    + gakjamPts(p.gakjam) + buffPitcher(natPitch, role) + buffCatcher(catchLead, role) + tactic;
+  return { bonus, stuff, velo, control, role, tactic, score };
 }
 
 export function computeCalc(st) {
   const S = st.settings;
   const tac = s(S.tactic);
   const bBuff = buffBatter(S.batterBuff);
-  const pBuff = buffPitcher(S.pitcherBuff);
-  const cBuff = buffCatcher(S.catcherLead);
 
   const batters = st.batters.map((b) => batterScore(b, bBuff));
 
   // 중계 전술 보너스(행마다 원본 수식이 다름 → 그대로 이식)
+  // 2.4 = 스탯 1 × 가중치 합(선발 1+1.15+0.25, 불펜 0.9+1.25+0.25 모두 2.4)
   const W = s(S.winTeam), C = s(S.chaseTeam);
   const tacticBonus = [
     0, 0, 0, 0, 0,
@@ -164,7 +179,8 @@ export function computeCalc(st) {
     /*CP*/ 0,
   ];
 
-  const pitchers = st.pitchers.map((p, i) => pitcherScore(p, pBuff, cBuff, i >= 10 ? 8 : 9, tacticBonus[i]));
+  // 1~5SP = 선발, 1~6RP·CP = 불펜
+  const pitchers = st.pitchers.map((p, i) => pitcherScore(p, S.pitcherBuff, S.catcherLead, i < 5 ? '선발' : '불펜', tacticBonus[i]));
 
   const bs = batters.map((b) => b.score);
   const core = (large(bs, 1) + large(bs, 2) + large(bs, 3)) / 3;
@@ -196,7 +212,7 @@ export function computeCalc(st) {
     },
     playerCmp: {
       b: (pc.b || []).map((b) => batterScore(b, bBuff)),
-      p: (pc.p || []).map((p) => pitcherScore(p, pBuff, cBuff)),
+      p: (pc.p || []).map((p) => pitcherScore(p, S.pitcherBuff, S.catcherLead, pitchRole(p.role))),
     },
   };
 }
@@ -229,7 +245,8 @@ export function emptyBatterDB() {
   return { s75: false, s180: false, s185: false, potteum: false, pos: '', type: '', awaken: '', year: '', name: '', full: '', clutch: '', song: '', gakjam: '', sk1: '', lv1: '', sk2: '', lv2: '', sk3: '', lv3: '', train: emptyTrain(4), hand: '', launch: '', white: '', cold: '' };
 }
 export function emptyPitcherDB() {
-  return { s75: false, s180: false, s190: false, potteum: false, pos: '', type: '', awaken: '', year: '', name: '', jang: '', chim: '', byun: '', gakjam: '', sk1: '', lv1: '', sk2: '', lv2: '', sk3: '', lv3: '', train: emptyTrain(2), lefty: '' };
+  // train: [변화, 구위, 제구] × [기본, 훈련, 특훈]
+  return { s75: false, s180: false, s190: false, potteum: false, pos: '', type: '', awaken: '', year: '', name: '', jang: '', chim: '', byun: '', gakjam: '', sk1: '', lv1: '', sk2: '', lv2: '', sk3: '', lv3: '', train: emptyTrain(3), lefty: '' };
 }
 export function defaultManager() {
   const sd = {};
@@ -353,7 +370,12 @@ function exact(rows, x) {
   const r = rows.find(([k]) => k === x);
   return r ? r[1] : '';
 }
-function potential(grade, idx /*0 풀,1 클,2 장,3 침,4 각잠*/) {
+// role 이 불펜이면 장억·침착은 불펜 표(DATA.potentialBullpen: [장억, 침착])를 씀
+function potential(grade, idx /*0 풀,1 클,2 장,3 침,4 각잠*/, role = '선발') {
+  if (role === '불펜' && (idx === 2 || idx === 3)) {
+    const b = (DATA.potentialBullpen || {})[s(grade)];
+    if (b) return n(b[idx - 2]);
+  }
   const r = DATA.potential[s(grade)];
   return r ? n(r[idx]) : 0;
 }
@@ -409,17 +431,21 @@ export function computePitcherDB(r) {
   const T = s(r.type);
   const isImp = left2(T) === '임팩';
   const pt = r.potteum ? n(DATA.potteum[T]) : 0;
-  const tr = r.train || emptyTrain(2);
-  const baseSums = [0, 1].map((k) => sum(tr[k] || []) + commonStat(false, T, r.awaken, k) + pt); // BG(변화), BI(구위)
+  const tr = r.train || emptyTrain(3);
+  // 변화·구위·제구 (제구는 각성·종류 공통 보정표가 없어 훈련값 + 포틈만)
+  const baseSums = [0, 1, 2].map((k) => sum(tr[k] || []) + commonStat(false, T, r.awaken, k) + pt); // BG(변화), BI(구위), 제구
   const stats = [
     baseSums[0] + (isImp ? 0 : (r.s180 ? 1 : 0) + (r.s190 ? 3 : 0)),
     baseSums[1] + (isImp ? (r.s75 ? 3 : 0) : (r.s75 ? 3 : 0) + (r.s180 ? 1 : 0) + (r.s190 ? 1 : 0)),
+    baseSums[2],
   ];
+  const role = pitchRole(r.pos);
+  const w = PITCH_W[role];
   const skill = skillScore(SKILL_P, r.sk1, r.lv1, r.pos) + skillScore(SKILL_P, r.sk2, r.lv2, r.pos) + skillScore(SKILL_P, r.sk3, r.lv3, r.pos);
   // 원본은 투수 포틈 판정이 $D$50(타자DB 1행)을 참조하는 오타 → 각 투수 행의 포틈으로 수정
   const pf = (v) => (r.potteum ? Math.max(0, v) : v);
-  const gak = pf(potential(r.jang, 2)) + pf(potential(r.chim, 3)) + potential(r.gakjam, 4);
-  const score = stats[0] * 1.05 + stats[1] * 1.35 + skill + gak + (s(r.lefty) === 'O' ? 1 : 0);
+  const gak = pf(potential(r.jang, 2, role)) + pf(potential(r.chim, 3, role)) + potential(r.gakjam, 4);
+  const score = stats[0] * w.c + stats[1] * w.s + stats[2] * w.ctl + skill + gak;
   const lv = BASE_SKILL_TYPES[T];
   const rawSkill = lv ? skillScore(SKILL_P, r.sk1, lv[0], r.pos) + skillScore(SKILL_P, r.sk2, lv[1], r.pos) + skillScore(SKILL_P, r.sk3, lv[2], r.pos) : 0;
   const trn = [0, 1].map((k) => (tr[k] || [])[1]);
@@ -533,8 +559,6 @@ export function computeManager(st) {
   const batterSum = lineupB.reduce((t, x) => t + x.weight * x.score, 0);
 
   // ---- 투수 라인업 ----
-  const pBuff = buffPitcher(T.pitcherBuff);
-  const cBuff = buffCatcher(T.catcherLead);
   const roles = RELAY_ROLES[tac];
   const rpRoles = st.lineupP.slice(5, 11).map((p) => s(p.role));
   const lineupP = st.lineupP.map((L, i) => {
@@ -552,9 +576,12 @@ export function computeManager(st) {
     const isPCap = s(L.name) !== '' && s(L.name) === s(T.pitcherCaptain);
     const keys = ['v', 'g'];
     const stats = [0, 1].map((k) => (c ? c.baseSums[k] : 0) + set[k] + pt[k] + n(lk[keys[k]]) + (isCap ? n(cb[keys[k]]) : 0) + (isPCap ? n(pcb[keys[k]]) : 0) + n(syn.live) + n(syn.sig));
+    // 제구: DB 값 + 시너지 (라커룸·주장·세트덱·포특에는 제구 항목이 없음)
+    stats.push((c ? c.baseSums[2] : 0) + n(syn.live) + n(syn.sig));
+    const pRole = isSP ? '선발' : '불펜';
+    const w = PITCH_W[pRole];
     const skill = c ? c.skill : 0;
     const gak = c ? c.gak : 0;
-    const lefty = r && s(r.lefty) === 'O' ? 1 : 0;
     // 전술 보너스 (1RP~6RP 행, 원본 BH33~BH38)
     let tb = 0;
     const role = s(L.role);
@@ -563,7 +590,8 @@ export function computeManager(st) {
     else if (i === 6) tb = (chase ? 0 : W === '적극' ? 2.4 : (tac === '330' && W === '분업') ? 4.8 : 0) + (chase && tac !== '114' && C === '적극' ? 2.4 : 0);
     else if (i === 7) tb = (tac !== '330' ? 0 : W === '적극' ? 2.4 : W === '분업' ? 4.8 : 0) + (chase && C === '적극' ? 2.4 : 0);
     else if (i >= 8 && i <= 10) tb = chase && C === '적극' ? 2.4 : 0;
-    const score = stats[0] * 1.05 + stats[1] * 1.35 + skill + gak + lefty + tb + cBuff + pBuff;
+    const score = stats[0] * w.c + stats[1] * w.s + stats[2] * w.ctl + skill + gak + tb
+      + buffPitcher(T.pitcherBuff, pRole) + buffCatcher(T.catcherLead, pRole);
     let weight = 0;
     if (i >= 5 && i <= 10) {
       const dup = rpRoles.filter((x) => x === role).length > 1;
@@ -571,7 +599,7 @@ export function computeManager(st) {
       weight = dup || pos < 0 ? 0 : RELAY_WEIGHTS[pos];
     } else if (i === 11) weight = 0.8;
     return {
-      found: !!r, type: f, awaken: g, year: h, stats, skill, gak, set, pt, lefty, tactic: tb, score, weight,
+      found: !!r, type: f, awaken: g, year: h, stats, skill, gak, set, pt, role: pRole, tactic: tb, score, weight,
       grades: r ? { jang: r.jang, chim: r.chim, byun: r.byun, gakjam: r.gakjam } : {},
       skills: r ? [r.sk1, r.lv1, r.sk2, r.lv2, r.sk3, r.lv3] : [],
       db: c,

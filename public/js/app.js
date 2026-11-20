@@ -561,9 +561,11 @@ async function onImport(e) {
 // 선수 비교 한 줄: from = 계산기 표의 행 번호(불러오기) 또는 null(지우기)
 function setCmpRow(key, from) {
   const [kind, i] = key.split('.');
-  const blank = kind === 'b' ? blankBatter : blankPitcher;
+  // 투수는 역할(선발/중계/마무리)도 저장: 계산기 표의 자리(1~5SP / 1~6RP / CP)에서 정함
+  const blank = kind === 'b' ? blankBatter : () => ({ ...blankPitcher(), role: '선발' });
   const src = from === null ? null : (kind === 'b' ? page.deck.calc.batters : page.deck.calc.pitchers)[from];
-  page.deck.calc.playerCmp[kind][Number(i)] = src ? { ...blank(), ...JSON.parse(JSON.stringify(src)), pos: '' } : blank();
+  const role = kind === 'p' && src ? { role: from < 5 ? '선발' : from === 11 ? '마무리' : '중계' } : {};
+  page.deck.calc.playerCmp[kind][Number(i)] = src ? { ...blank(), ...JSON.parse(JSON.stringify(src)), pos: '', ...role } : blank();
   const y = window.scrollY;
   renderDeck();
   window.scrollTo(0, y);

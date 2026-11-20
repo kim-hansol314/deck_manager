@@ -97,6 +97,7 @@ export function renderCalc(st) {
       <td class="score">${out(`c.p.${i}.score`)}</td>
       <td>${num(p + '.stuff', { label: '변화' })}<small class="plus" data-out="c.p.${i}.plus"></small></td>
       <td>${num(p + '.velo', { label: '구위' })}<small class="plus" data-out="c.p.${i}.plus"></small></td>
+      <td>${num(p + '.control', { label: '제구' })}<small class="plus" data-out="c.p.${i}.plus"></small></td>
       <td>${num(p + '.skill', { label: '스킬점수' })}</td>
       <td>${sel(p + '.long', OPTIONS.sr)}</td>
       <td>${sel(p + '.calm', OPTIONS.sr)}</td>
@@ -135,9 +136,9 @@ export function renderCalc(st) {
   </section>
   <section class="panel">
     <div class="panel-head"><h3>투수</h3><div class="mini-sum">보정 합 <b data-out="c.psum"></b> · 평균 <b data-out="c.pavg"></b></div></div>
-    ${ctx.ro ? '' : '<p class="help">포지션 왼쪽 ⠿를 끌면 SP끼리, RP끼리 순서를 바꿀 수 있습니다.</p>'}
+    <p class="help">보정스탯 = 선발(1~5SP) 변화×1 + 구위×1.15 + 제구×0.25 / 불펜(1~6RP·CP) 변화×0.9 + 구위×1.25 + 제구×0.25 + 스킬·잠재·버프.${ctx.ro ? '' : ' 포지션 왼쪽 ⠿를 끌면 SP끼리, RP끼리 순서를 바꿀 수 있습니다.'}</p>
     <div class="tbl-wrap"><table class="grid">
-      <thead><tr><th>포지션</th><th>이름</th><th>보정스탯</th><th>변화</th><th>구위</th><th>스킬점수</th><th>장억</th><th>침착</th><th>각잠</th><th>좌완</th><th>POTM</th><th>전술</th></tr></thead>
+      <thead><tr><th>포지션</th><th>이름</th><th>보정스탯</th><th>변화</th><th>구위</th><th>제구</th><th>스킬점수</th><th>장억</th><th>침착</th><th>각잠</th><th title="점수에는 들어가지 않고 DB로 불러올 때만 씁니다">좌완</th><th>POTM</th><th>전술</th></tr></thead>
       <tbody data-reorder="calc.pitchers">${pRows}</tbody>
     </table></div>
     <div class="groups">
@@ -165,11 +166,13 @@ export function renderCalc(st) {
       <h3>계산 기준 (원본 패치노트)</h3>
       <ul>
         <li>풀스윙 S +5 · SR +7 · SR+ +14 / 클러치 S +4 · SR +5 · SR+ +10</li>
-        <li>장억 S +5 · SR +7 · SR+ +16 / 침착 S +3 · SR +4 · SR+ +9 (6RP·CP는 +8)</li>
+        <li>투수 가중치: 선발 변화×1 · 구위×1.15 · 제구×0.25 / 불펜 변화×0.9 · 구위×1.25 · 제구×0.25</li>
+        <li>장억 선발 S +5 · SR +7 · SR+ +16 / 불펜 S +6 · SR +8 · SR+ +19</li>
+        <li>침착 선발 S +3 · SR +4 · SR+ +9 / 불펜 S +2 · SR +3 · SR+ +6</li>
         <li>각잠 C +3 · C+ +6.5 · S +10</li>
-        <li>흰존 −1.5 · 콜존 −3 · 좌타 −2.5 · 좌완 +1</li>
+        <li>흰존 −1.5 · 콜존 −3 · 좌타 −2.5 (좌완 보너스 없음)</li>
         <li>발사각 13~25도 + 파워 기준 충족 시 1~5점 (18도 이상 5점 고정)</li>
-        <li>국에 5렙/6렙: 타자 +1.85/+3.7, 투수 +2.4/+4.8 · 포수리드 5~10렙 +1.05~+4.8</li>
+        <li>국에 타자 5렙/6렙 +1.85/+3.7 · 투수 5렙/6렙 변화·구위 +1/+2 · 포수리드 5~10렙 변화·구위·제구 +0~2 (×0.9), 가중치를 곱해 반영</li>
         <li>POTM 보너스: 골글 +1 · 시그/임팩 +2 · 라올(타팀) +3 · 라올(자팀) +6 · 라이브 5성 +8 · 4성 +14 · 3성 이하 +18</li>
       </ul>
     </div>
@@ -223,8 +226,10 @@ function renderPlayerCmp(st) {
       <td>${txt(p + '.name', { cls: 'name', label: '투수 이름' })}</td>
       <td class="score">${out(`c.pc.p.${i}.score`)}</td>
       <td class="out-c">${i ? out(`c.pc.p.${i}.diff`) : '<span class="muted">기준</span>'}</td>
+      <td>${sel(p + '.role', OPTIONS.pitcherRole, { label: '역할' })}</td>
       <td>${num(p + '.stuff', { label: '변화' })}<small class="plus" data-out="c.pc.p.${i}.plus"></small></td>
       <td>${num(p + '.velo', { label: '구위' })}<small class="plus" data-out="c.pc.p.${i}.plus"></small></td>
+      <td>${num(p + '.control', { label: '제구' })}<small class="plus" data-out="c.pc.p.${i}.plus"></small></td>
       <td>${num(p + '.skill', { label: '스킬점수' })}</td>
       <td>${sel(p + '.long', OPTIONS.sr)}</td>
       <td>${sel(p + '.calm', OPTIONS.sr)}</td>
@@ -242,7 +247,7 @@ function renderPlayerCmp(st) {
       <tbody>${bRows}</tbody>
     </table></div>
     <div class="tbl-wrap"><table class="grid">
-      <thead><tr><th></th>${toolsTh}<th>이름</th><th>보정스탯</th><th>차이</th><th>변화</th><th>구위</th><th>스킬점수</th><th>장억</th><th>침착</th><th>각잠</th><th>좌완</th><th>POTM</th></tr></thead>
+      <thead><tr><th></th>${toolsTh}<th>이름</th><th>보정스탯</th><th>차이</th><th>역할</th><th>변화</th><th>구위</th><th>제구</th><th>스킬점수</th><th>장억</th><th>침착</th><th>각잠</th><th>좌완</th><th>POTM</th></tr></thead>
       <tbody>${pRows}</tbody>
     </table></div>
   </section>`;
@@ -390,7 +395,7 @@ function mgrLineup(st) {
       <td>${sel(p + '.name', pNames, { blank: true, cls: 'name', label: '투수 선택' })}</td>
       <td class="out-c">${out(`m.lp.${i}.info`)}</td>
       <td class="score">${out(`m.lp.${i}.score`)}</td>
-      <td class="out-c">${out(`m.lp.${i}.s0`)}</td><td class="out-c">${out(`m.lp.${i}.s1`)}</td>
+      <td class="out-c">${out(`m.lp.${i}.s0`)}</td><td class="out-c">${out(`m.lp.${i}.s1`)}</td><td class="out-c">${out(`m.lp.${i}.s2`)}</td>
       <td class="out-c">${out(`m.lp.${i}.skill`)}</td>
       <td class="out-c">${out(`m.lp.${i}.grades`)}</td>
       <td class="out-c">${out(`m.lp.${i}.tactic`)}</td>
@@ -418,7 +423,7 @@ function mgrLineup(st) {
     <p class="help">포지션 왼쪽 ⠿를 끌면 SP끼리, RP끼리 순서를 바꿀 수 있습니다. 1RP~6RP는 중계 역할을 고르세요. 현재 전술의 순서: <b data-out="m.roles"></b> (가중치 0.8 / 0.7 / 0.5 / 0.3 / 0.1 / 0). <span class="status" data-out="m.status"></span></p>
     ${pNames.length ? '' : '<p class="empty">투수 DB에 선수를 먼저 등록하면 여기서 고를 수 있습니다.</p>'}
     <div class="tbl-wrap"><table class="grid">
-      <thead><tr><th>구분</th><th>포지션</th><th>이름</th><th>종류·각성·연도</th><th>보정스탯</th><th>변화</th><th>구위</th><th>스킬점수</th><th>장/침/변/각잠</th><th>전술</th><th>포특 Lv</th><th>+변</th><th>+구</th><th>메이저스킬</th><th>기본스킬</th></tr></thead>
+      <thead><tr><th>구분</th><th>포지션</th><th>이름</th><th>종류·각성·연도</th><th>보정스탯</th><th>변화</th><th>구위</th><th>제구</th><th>스킬점수</th><th>장/침/변/각잠</th><th>전술</th><th>포특 Lv</th><th>+변</th><th>+구</th><th>메이저스킬</th><th>기본스킬</th></tr></thead>
       <tbody data-reorder="manager.lineupP">${pRows}</tbody>
     </table></div>
     <div class="groups">
@@ -484,7 +489,7 @@ function mgrDbP(st) {
       <td>${num(p + '.year', { cls: 'sm' })}</td>
       <td class="sticky">${txt(p + '.name', { cls: 'name', ph: '이름', label: '선수 이름' })}</td>
       <td class="score">${out(`m.dp.${i}.score`)}</td>
-      <td class="out-c">${out(`m.dp.${i}.s0`)}</td><td class="out-c">${out(`m.dp.${i}.s1`)}</td>
+      <td class="out-c">${out(`m.dp.${i}.s0`)}</td><td class="out-c">${out(`m.dp.${i}.s1`)}</td><td class="out-c">${out(`m.dp.${i}.s2`)}</td>
       <td class="out-c">${out(`m.dp.${i}.skill`)}</td>
       ${['jang', 'chim', 'byun', 'gakjam'].map((k) => `<td>${sel(`${p}.${k}`, OPTIONS.grade, { blank: true })}</td>`).join('')}
       <td class="out-c">${out(`m.dp.${i}.gak`)}</td>
@@ -492,18 +497,18 @@ function mgrDbP(st) {
       <td class="out-c">${out(`m.dp.${i}.raw`)}</td><td class="out-c">${out(`m.dp.${i}.sprob`)}</td>
       <td class="out-c">${out(`m.dp.${i}.tt`)}</td><td class="out-c">${out(`m.dp.${i}.tp`)}</td><td class="out-c">${out(`m.dp.${i}.ts`)}</td>
       <td class="out-c">${out(`m.dp.${i}.st`)}</td><td class="out-c">${out(`m.dp.${i}.sp`)}</td><td class="out-c">${out(`m.dp.${i}.ss`)}</td>
-      ${trainCells(p, 0)}${trainCells(p, 1)}
+      ${trainCells(p, 0)}${trainCells(p, 1)}${trainCells(p, 2)}
       <td>${sel(p + '.lefty', OPTIONS.ox, { blank: true })}</td>
     </tr>`;
   }).join('');
   return `
   <section class="panel">
     <div class="panel-head"><h3>투수 DB (보관함)</h3>${calcImportBtn('p')}</div>
-    <p class="help">셋포 75: 연도투수 구+3 · 180: 연도선수 +1 · 190: 연도투수 변+3, 구+1 (셋포55와의 합). 재분 확률은 변구만 반영합니다.</p>
+    <p class="help">셋포 75: 연도투수 구+3 · 180: 연도선수 +1 · 190: 연도투수 변+3, 구+1 (셋포55와의 합). 재분 확률은 변구만 반영합니다. 깡보정은 포지션 기준으로 SP는 선발(변×1 · 구×1.15 · 제×0.25), RP·CP는 불펜(변×0.9 · 구×1.25 · 제×0.25) 가중치와 잠재 점수를 씁니다. 라인업에서는 배치된 자리 기준입니다.</p>
     <div class="tbl-wrap tall"><table class="grid db">
       <thead>
-        <tr class="grp"><th colspan="4">셋포·포틈</th><th colspan="5">기본 정보</th><th colspan="4">결과</th><th colspan="5">잠재</th><th colspan="8">투수 스킬</th><th colspan="6">재분 현황</th><th colspan="3">변화</th><th colspan="3">구위</th><th>기본</th></tr>
-        <tr><th>75</th><th>180</th><th>190</th><th>포틈</th><th>포지션</th><th>종류</th><th>각성</th><th>연도</th><th class="sticky">이름</th><th>깡보정</th><th>변화</th><th>구위</th><th>스킬점수</th><th>장</th><th>침</th><th>변</th><th>각잠</th><th>각잠점수</th><th>스킬1</th><th>Lv</th><th>스킬2</th><th>Lv</th><th>스킬3</th><th>Lv</th><th>원점수/적용</th><th>스킬확률</th><th>훈재분</th><th>훈재확률</th><th>훈재스탯</th><th>특재분</th><th>특재확률</th><th>특재스탯</th><th>기본</th><th>훈련</th><th>특훈</th><th>기본</th><th>훈련</th><th>특훈</th><th>좌완</th></tr>
+        <tr class="grp"><th colspan="4">셋포·포틈</th><th colspan="5">기본 정보</th><th colspan="5">결과</th><th colspan="5">잠재</th><th colspan="8">투수 스킬</th><th colspan="6">재분 현황</th><th colspan="3">변화</th><th colspan="3">구위</th><th colspan="3">제구</th><th>기본</th></tr>
+        <tr><th>75</th><th>180</th><th>190</th><th>포틈</th><th>포지션</th><th>종류</th><th>각성</th><th>연도</th><th class="sticky">이름</th><th>깡보정</th><th>변화</th><th>구위</th><th>제구</th><th>스킬점수</th><th>장</th><th>침</th><th>변</th><th>각잠</th><th>각잠점수</th><th>스킬1</th><th>Lv</th><th>스킬2</th><th>Lv</th><th>스킬3</th><th>Lv</th><th>원점수/적용</th><th>스킬확률</th><th>훈재분</th><th>훈재확률</th><th>훈재스탯</th><th>특재분</th><th>특재확률</th><th>특재스탯</th><th>기본</th><th>훈련</th><th>특훈</th><th>기본</th><th>훈련</th><th>특훈</th><th>기본</th><th>훈련</th><th>특훈</th><th title="점수에는 들어가지 않음">좌완</th></tr>
       </thead>
       <tbody>${rows}</tbody>
     </table></div>
@@ -529,7 +534,7 @@ export function managerOutputs(st, r) {
     o[`m.lp.${i}.w`] = `×${x.weight}`;
     o[`m.lp.${i}.info`] = x.found ? [x.type, x.awaken, x.year].filter((v) => v !== '').join(' · ') : has ? 'DB에 없음' : '';
     o[`m.lp.${i}.score`] = fmt(x.score);
-    o[`m.lp.${i}.s0`] = fmt(x.stats[0]); o[`m.lp.${i}.s1`] = fmt(x.stats[1]);
+    o[`m.lp.${i}.s0`] = fmt(x.stats[0]); o[`m.lp.${i}.s1`] = fmt(x.stats[1]); o[`m.lp.${i}.s2`] = fmt(x.stats[2]);
     o[`m.lp.${i}.skill`] = fmt(x.skill);
     o[`m.lp.${i}.grades`] = x.found ? [x.grades.jang, x.grades.chim, x.grades.byun, x.grades.gakjam].map((v) => v || '·').join('/') : '';
     o[`m.lp.${i}.tactic`] = x.tactic ? `+${x.tactic}` : '';
