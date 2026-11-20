@@ -185,6 +185,17 @@ async function renderHome() {
   wireHeader();
   let members = [];
   try { members = await store.listMembers(); } catch (e) { $('main').innerHTML = `<p class="err">멤버 목록을 불러오지 못했습니다: ${esc(e.message)}</p>`; return; }
+  // 저장된 총점은 그 멤버가 마지막으로 저장할 때의 계산식 기준이라, 덱으로 현재 계산식 점수를 다시 계산
+  // (덱을 못 불러오면 저장된 총점을 그대로 씀)
+  try {
+    const decks = await store.listDecks();
+    members.forEach((m) => {
+      if (!decks[m.uid]) return;
+      const d = normalize(decks[m.uid]);
+      m.calcTotal = round1(computeCalc(d.calc).total);
+      m.mgrTotal = round1(computeManager(d.manager).total);
+    });
+  } catch (e) { console.warn('총점 재계산 실패, 저장된 값 사용', e); }
   const defaultOrder = (a, b) => (a.uid === me.uid ? -1 : b.uid === me.uid ? 1 : (b.mgrTotal || 0) + (b.calcTotal || 0) - (a.mgrTotal || 0) - (a.calcTotal || 0));
   const sortMembers = () => {
     if (!calcSort) return members.sort(defaultOrder);

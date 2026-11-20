@@ -69,6 +69,13 @@ async function firebaseStore() {
       if (!s.exists()) return null;
       try { return JSON.parse(s.data().json); } catch { return null; }
     },
+    // 모든 덱 { uid: deck } — 멤버 목록에서 현재 계산식으로 총점을 다시 계산할 때 사용
+    async listDecks() {
+      const qs = await F.getDocs(F.collection(db, 'decks'));
+      const out = {};
+      qs.docs.forEach((d) => { try { out[d.id] = JSON.parse(d.data().json); } catch {} });
+      return out;
+    },
     async saveDeck(uid, deck, summary) {
       const now = Date.now();
       await F.setDoc(F.doc(db, 'decks', uid), { json: JSON.stringify(deck), updatedAt: now });
@@ -125,6 +132,11 @@ function demoStore() {
     async listMembers() { const d = load(); return Object.entries(d.users).map(([uid, u]) => ({ uid, ...u })); },
     async getMember(uid) { const u = load().users[uid]; return u ? { uid, ...u } : null; },
     async getDeck(uid) { const j = load().decks[uid]; return j ? JSON.parse(j) : null; },
+    async listDecks() {
+      const out = {};
+      Object.entries(load().decks).forEach(([uid, j]) => { try { out[uid] = JSON.parse(j); } catch {} });
+      return out;
+    },
     async saveDeck(uid, deck, summary) {
       const s = load().session;
       if (!(s && isAdminEmail(s.email))) guard(uid);
