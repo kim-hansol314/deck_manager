@@ -75,6 +75,7 @@ export function renderCalc(st) {
     const p = `${P}.batters.${i}`;
     return `<tr>
       <th class="pos">${esc(b.pos)}</th>
+      <td>${num(p + '.order', { cls: 'xs', min: 1, max: 9, label: '타순' })}<small class="hint" data-out="c.b.${i}.w"></small></td>
       <td>${txt(p + '.name', { cls: 'name', label: '타자 이름' })}</td>
       <td class="score">${out(`c.b.${i}.score`)}</td>
       ${['power', 'contact', 'eye', 'patience'].map((k) => `<td>${num(`${p}.${k}`, { label: k })}<small class="plus" data-out="c.b.${i}.plus"></small></td>`).join('')}
@@ -105,6 +106,7 @@ export function renderCalc(st) {
       <td class="c">${chk(p + '.lefty', { label: '좌완' })}</td>
       <td>${sel(p + '.potm', OPTIONS.potm, { blankLabel: '없음' })}</td>
       <td class="out-c">${out(`c.p.${i}.tactic`)}</td>
+      <td class="out-c">${out(`c.p.${i}.w`)}</td>
     </tr>`;
   }).join('');
   return `
@@ -122,31 +124,31 @@ export function renderCalc(st) {
   </section>
   <section class="panel">
     <div class="panel-head"><h3>타자</h3><div class="mini-sum">보정 합 <b data-out="c.bsum"></b> · 평균 <b data-out="c.bavg"></b></div></div>
-    <p class="help">스탯은 POTM 보너스를 뺀 <b>기본값</b>을 입력하세요. POTM을 고르면 원본 매크로처럼 스탯마다 보너스가 자동으로 더해집니다(작은 회색 숫자). 발사각에는 숫자만 입력합니다.</p>
+    <p class="help">스탯은 POTM 보너스를 뺀 <b>기본값</b>을 입력하세요. POTM을 고르면 원본 매크로처럼 스탯마다 보너스가 자동으로 더해집니다(작은 회색 숫자). 발사각에는 숫자만 입력합니다. <b>타순(1~9)</b>을 넣으면 타순별 배율로 총점에 들어갑니다. <span class="status" data-out="c.ostatus"></span></p>
     <div class="tbl-wrap"><table class="grid">
-      <thead><tr><th>포지션</th><th>이름</th><th>보정스탯</th><th>파워</th><th>정확</th><th>선구</th><th>인내</th><th>스킬점수</th><th>흰존</th><th>콜존</th><th>풀스윙</th><th>클러치</th><th>각잠</th><th>좌타</th><th>발사각</th><th>POTM</th></tr></thead>
+      <thead><tr><th>포지션</th><th>타순</th><th>이름</th><th>보정스탯</th><th>파워</th><th>정확</th><th>선구</th><th>인내</th><th>스킬점수</th><th>흰존</th><th>콜존</th><th>풀스윙</th><th>클러치</th><th>각잠</th><th>좌타</th><th>발사각</th><th>POTM</th></tr></thead>
       <tbody>${bRows}</tbody>
     </table></div>
     <div class="groups">
-      <div><span>코어 (상위 3명 평균 ×1.3)</span><b data-out="c.g.core"></b></div>
-      <div><span>상위 (4·5위 ×1.15)</span><b data-out="c.g.upper"></b></div>
-      <div><span>중위 (6·7위 ×1)</span><b data-out="c.g.middle"></b></div>
-      <div><span>하위 (8·9위 ×0.75)</span><b data-out="c.g.lower"></b></div>
+      <div><span>코어 (상위 3명 평균)</span><b data-out="c.g.core"></b></div>
+      <div><span>상위 (4·5위 평균)</span><b data-out="c.g.upper"></b></div>
+      <div><span>중위 (6·7위 평균)</span><b data-out="c.g.middle"></b></div>
+      <div><span>하위 (8·9위 평균)</span><b data-out="c.g.lower"></b></div>
     </div>
   </section>
   <section class="panel">
     <div class="panel-head"><h3>투수</h3><div class="mini-sum">보정 합 <b data-out="c.psum"></b> · 평균 <b data-out="c.pavg"></b></div></div>
     <p class="help">보정스탯 = 선발(1~5SP) 변화×1 + 구위×1.15 + 제구×0.25 / 불펜(1~6RP·CP) 변화×0.9 + 구위×1.25 + 제구×0.25 + 스킬·잠재·버프.${ctx.ro ? '' : ' 포지션 왼쪽 ⠿를 끌면 SP끼리, RP끼리 순서를 바꿀 수 있습니다.'}</p>
     <div class="tbl-wrap"><table class="grid">
-      <thead><tr><th>포지션</th><th>이름</th><th>보정스탯</th><th>변화</th><th>구위</th><th>제구</th><th>스킬점수</th><th>장억</th><th>침착</th><th>각잠</th><th title="점수에는 들어가지 않고 DB로 불러올 때만 씁니다">좌완</th><th>POTM</th><th>전술</th></tr></thead>
+      <thead><tr><th>포지션</th><th>이름</th><th>보정스탯</th><th>변화</th><th>구위</th><th>제구</th><th>스킬점수</th><th>장억</th><th>침착</th><th>각잠</th><th title="점수에는 들어가지 않고 DB로 불러올 때만 씁니다">좌완</th><th>POTM</th><th>전술</th><th>배율</th></tr></thead>
       <tbody data-reorder="calc.pitchers">${pRows}</tbody>
     </table></div>
     <div class="groups">
-      <div><span>선발 합 (1위 ×1.4, 2~4위 ×1.3, 5위 ×1.2)</span><b data-out="c.sp"></b></div>
-      <div><span>선발 평균 (÷6.5)</span><b data-out="c.spavg"></b></div>
-      <div><span>중계 합 (1~5RP ×0.8/0.7/0.5/0.3/0.1)</span><b data-out="c.rp"></b></div>
-      <div><span>중계 평균 (÷2.4)</span><b data-out="c.rpavg"></b></div>
-      <div><span>마무리 (×0.8)</span><b data-out="c.cp"></b></div>
+      <div><span>선발 합 (강한 순 배율)</span><b data-out="c.sp"></b></div>
+      <div><span>선발 평균</span><b data-out="c.spavg"></b></div>
+      <div><span>중계 합 (보직별 배율)</span><b data-out="c.rp"></b></div>
+      <div><span>중계 평균</span><b data-out="c.rpavg"></b></div>
+      <div><span>마무리 (×0.85)</span><b data-out="c.cp"></b></div>
     </div>
   </section>
   <section class="panel two">
@@ -167,6 +169,10 @@ export function renderCalc(st) {
       <ul>
         <li>풀스윙 S +5 · SR +7 · SR+ +14 / 클러치 S +4 · SR +5 · SR+ +10</li>
         <li>투수 가중치: 선발 변화×1 · 구위×1.15 · 제구×0.25 / 불펜 변화×0.9 · 구위×1.25 · 제구×0.25</li>
+        <li>타자 배율: 타순마다 능력치별로 다름 (파워 1~9번 1.14·1.16·1.19·1.21·1.16·1.1·1.06·1.01·0.97, 나머지도 앞 타순이 높음). 타순이 없거나 겹치면 평균 ×1.11</li>
+        <li>선발 배율: 강한 순 1.56·1.46·1.46·1.46·1.36 (승리조 적극 −0.01, 분업 −0.04) / 마무리 ×0.85</li>
+        <li>중계 배율: 등판 차례(승리조→추격조→롱릴리프)별, 전술·승리조·추격조 설정에 따라 바뀜 (투수 표 배율 칸)</li>
+        <li>전술 능력치: 승리조 적극 +1 · 분업(330만) +3, 추격조 적극(114 제외) +2 — 점수로는 1당 2.4</li>
         <li>장억 선발 S +5 · SR +7 · SR+ +16 / 불펜 S +6 · SR +8 · SR+ +19</li>
         <li>침착 선발 S +3 · SR +4 · SR+ +9 / 불펜 S +2 · SR +3 · SR+ +6</li>
         <li>각잠 C +3 · C+ +6.5 · S +10</li>
@@ -260,11 +266,13 @@ export function calcOutputs(st, r) {
   const o = {};
   r.batters.forEach((b, i) => {
     o[`c.b.${i}.score`] = fmt(b.score);
+    o[`c.b.${i}.w`] = `×${fmt(b.weight, 3)}`;
     o[`c.b.${i}.plus`] = b.bonus ? `+${b.bonus}` : '';
     o[`c.b.${i}.launch`] = b.launchBonus ? `+${b.launchBonus}` : '';
   });
   r.pitchers.forEach((p, i) => {
     o[`c.p.${i}.score`] = fmt(p.score);
+    o[`c.p.${i}.w`] = `${p.slotRole ? p.slotRole + ' ' : ''}×${p.weight}`;
     o[`c.p.${i}.plus`] = p.bonus ? `+${p.bonus}` : '';
     o[`c.p.${i}.tactic`] = p.tactic ? `+${p.tactic}` : '';
   });
@@ -285,7 +293,7 @@ export function calcOutputs(st, r) {
   pc.b.forEach((b, i) => { if (i) o[`c.pc.b.${i}.diff`] = bOn[0] && bOn[i] ? signed(b.score - pc.b[0].score) : '–'; });
   pc.p.forEach((p, i) => { if (i) o[`c.pc.p.${i}.diff`] = pOn[0] && pOn[i] ? signed(p.score - pc.p[0].score) : '–'; });
   Object.assign(o, {
-    'c.relay': r.relayOrder, 'c.bsum': fmt(r.batterSum), 'c.bavg': fmt(r.batterAvg), 'c.psum': fmt(r.pitcherSum), 'c.pavg': fmt(r.pitcherAvg),
+    'c.relay': r.relayOrder, 'c.ostatus': r.orderStatus, 'c.bsum': fmt(r.batterSum), 'c.bavg': fmt(r.batterAvg), 'c.psum': fmt(r.pitcherSum), 'c.pavg': fmt(r.pitcherAvg),
     'c.g.core': fmt(r.groups.core), 'c.g.upper': fmt(r.groups.upper), 'c.g.middle': fmt(r.groups.middle), 'c.g.lower': fmt(r.groups.lower),
     'c.sp': fmt(r.starterSum), 'c.spavg': fmt(r.starterAvg), 'c.rp': fmt(r.relieverSum), 'c.rpavg': fmt(r.relieverAvg), 'c.cp': fmt(r.closerSum),
     'c.cmp.b.0': fmt(r.compare.b[0]), 'c.cmp.b.1': fmt(r.compare.b[1]), 'c.cmp.p.0': fmt(r.compare.p[0]), 'c.cmp.p.1': fmt(r.compare.p[1]),
@@ -409,6 +417,7 @@ function mgrLineup(st) {
   return `
   <section class="panel">
     <div class="panel-head"><h3>타자 라인업</h3><div class="mini-sum">타자 합계 <b data-out="m.bsum"></b> · 평균 <b data-out="m.bavg"></b></div></div>
+    <p class="help">타순(1~9)별 배율로 총점에 들어갑니다. <span class="status" data-out="m.ostatus"></span></p>
     ${bNames.length ? '' : '<p class="empty">타자 DB에 선수를 먼저 등록하면 여기서 고를 수 있습니다.</p>'}
     <div class="tbl-wrap"><table class="grid">
       <thead><tr><th>구분</th><th>타순</th><th>포지션</th><th>이름</th><th>종류·각성·연도</th><th>보정스탯</th><th>파워</th><th>정확</th><th>선구</th><th>인내</th><th>스킬점수</th><th>풀/클/송/각잠</th><th>발사각 보너스</th><th>포특 Lv</th><th>+파</th><th>+정</th><th>+선</th><th>+인</th><th>메이저스킬</th><th>기본스킬</th></tr></thead>
@@ -421,7 +430,7 @@ function mgrLineup(st) {
   </section>
   <section class="panel">
     <div class="panel-head"><h3>투수 라인업</h3><div class="mini-sum">투수 합계 <b data-out="m.psum"></b> · 평균 <b data-out="m.pavg"></b></div></div>
-    <p class="help">포지션 왼쪽 ⠿를 끌면 SP끼리, RP끼리 순서를 바꿀 수 있습니다. 1RP~6RP는 중계 역할을 고르세요. 현재 전술의 순서: <b data-out="m.roles"></b> (가중치 0.8 / 0.7 / 0.5 / 0.3 / 0.1 / 0). <span class="status" data-out="m.status"></span></p>
+    <p class="help">포지션 왼쪽 ⠿를 끌면 SP끼리, RP끼리 순서를 바꿀 수 있습니다. 1RP~6RP는 중계 역할을 고르세요. 현재 전술의 순서: <b data-out="m.roles"></b> <span class="status" data-out="m.status"></span></p>
     ${pNames.length ? '' : '<p class="empty">투수 DB에 선수를 먼저 등록하면 여기서 고를 수 있습니다.</p>'}
     <div class="tbl-wrap"><table class="grid">
       <thead><tr><th>구분</th><th>포지션</th><th>이름</th><th>종류·각성·연도</th><th>보정스탯</th><th>변화</th><th>구위</th><th>제구</th><th>스킬점수</th><th>장/침/변/각잠</th><th>전술</th><th>포특 Lv</th><th>+변</th><th>+구</th><th>메이저스킬</th><th>기본스킬</th></tr></thead>
@@ -520,7 +529,7 @@ export function managerOutputs(st, r) {
   const o = {};
   r.lineupB.forEach((x, i) => {
     const has = !!st.manager.lineupB[i].name;
-    o[`m.lb.${i}.group`] = `${x.group} ×${x.weight}`;
+    o[`m.lb.${i}.group`] = `${x.group} ×${fmt(x.weight, 3)}`;
     o[`m.lb.${i}.info`] = x.found ? [x.type, x.awaken, x.year].filter((v) => v !== '').join(' · ') : has ? 'DB에 없음' : '';
     o[`m.lb.${i}.score`] = fmt(x.score);
     x.stats.forEach((v, k) => (o[`m.lb.${i}.s${k}`] = fmt(v)));
@@ -554,7 +563,7 @@ export function managerOutputs(st, r) {
   dbo('m.db', r.dbB, st.manager.dbB);
   dbo('m.dp', r.dbP, st.manager.dbP);
   Object.assign(o, {
-    'm.status': r.status, 'm.roles': r.relayRoles.join(' · '),
+    'm.status': r.status, 'm.ostatus': r.orderStatus, 'm.roles': r.relayRoles.join(' · '),
     'm.bsum': fmt(r.batterSum), 'm.bavg': fmt(r.batterAvg), 'm.psum': fmt(r.pitcherSum), 'm.pavg': fmt(r.pitcherAvg),
     'm.g.core': fmt(r.groups.core), 'm.g.upper': fmt(r.groups.upper), 'm.g.middle': fmt(r.groups.middle), 'm.g.lower': fmt(r.groups.lower),
     'm.sp': `${fmt(r.starterSum)} / ${fmt(r.starterAvg)}`, 'm.rp': `${fmt(r.relieverSum)} / ${fmt(r.relieverAvg)}`, 'm.cp': fmt(r.closer),

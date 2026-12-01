@@ -71,7 +71,10 @@ const trainValue = (stuff, velo, control, role) => {
 };
 
 // 국가대표(국에) / 포수리드 버프
-const buffBatter = (v) => ({ '5렙': 1.85, '6렙': 3.7 }[s(v)] || 0);
+const natBatter = (v) => ({ '5렙': 1, '6렙': 2 }[s(v)] || 0); // 파워·정확 상승치
+const buffBatter = (v) => natBatter(v) * 1.85;
+// 능력치별 점수 [파워, 정확, 선구, 인내] (국에 상승치 포함)
+const batterAb = (p, c, e, i, nat) => [p + nat, (c + nat) * 0.85, e * 0.4, i * 0.15];
 // 투수 버프는 스탯 상승치(변화 c · 구위 s · 제구 ctl)에 역할별 가중치를 곱함. 포수리드는 ×0.9
 const NAT_PITCH = { '5렙': { c: 1, s: 1, ctl: 0 }, '6렙': { c: 2, s: 2, ctl: 0 } };
 const CATCH_LEAD = { '5렙': { c: 1, s: 0, ctl: 1 }, '6렙': { c: 1, s: 1, ctl: 1 }, '7렙': { c: 1, s: 1, ctl: 1 }, '8렙': { c: 2, s: 1, ctl: 1 }, '9렙': { c: 2, s: 1, ctl: 2 }, '10렙': { c: 2, s: 2, ctl: 2 } };
@@ -128,11 +131,91 @@ export function launchInfo(angle, power, skill) {
 export const CALC_BATTER_POS = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 export const CALC_PITCHER_POS = ['1SP', '2SP', '3SP', '4SP', '5SP', '1RP', '2RP', '3RP', '4RP', '5RP', '6RP', 'CP'];
 
+// ---------------------------------------------------------------------
+//  합산 배율 (deck-manager v11, 2026년 11월 기준) — 총점을 낼 때 선수 점수에 곱함
+// ---------------------------------------------------------------------
+// 타자: 능력치(비중을 곱한 점수)마다 타순별 가중치, 나머지(스킬·잠재·발사각·감점)는 etc. 줄마다 합 10
+export const BAT_W = {
+  p: [1.14, 1.16, 1.19, 1.21, 1.16, 1.1, 1.06, 1.01, 0.97],
+  c: [1.2, 1.2, 1.2, 1.19, 1.13, 1.05, 1.02, 1.01, 1],
+  e: [1.27, 1.25, 1.21, 1.16, 1.09, 1, 0.99, 1, 1.03],
+  i: [1.22, 1.21, 1.2, 1.18, 1.11, 1.04, 1.02, 1.01, 1.01],
+  etc: [1.18, 1.19, 1.2, 1.19, 1.13, 1.07, 1.04, 1.01, 0.99],
+};
+const BAT_W_SUM = 10;
+// 1~9 타순만 인정. 비었거나 다른 선수와 겹치면 0 → 아홉 타순 평균(10/9)으로 계산
+export function battingOrders(list) {
+  const o = list.map((x) => { const v = n(x && x.order); return Number.isInteger(v) && v >= 1 && v <= 9 ? v : 0; });
+  return o.map((v) => (v && o.filter((y) => y === v).length === 1 ? v : 0));
+}
+// ab: [파워, 정확, 선구, 인내] × 비중 점수(국에 포함), score: 보정스탯
+function batterShare(ab, score, order) {
+  const w = (k) => (order ? BAT_W[k][order - 1] : BAT_W_SUM / 9);
+  const etc = score - sum(ab);
+  const share = ab[0] * w('p') + ab[1] * w('c') + ab[2] * w('e') + ab[3] * w('i') + etc * w('etc');
+  return { share, weight: score > 0 ? share / score : w('etc') };
+}
+const orderStatus = (orders) => {
+  const bad = orders.filter((v) => !v).length;
+  return bad ? `🚨 타순 미입력·중복 ${bad}명 (평균 배율 ×1.11로 계산)` : '✅ 타순 정상';
+};
+
+// 선발: 강한 순서, 승리조 전술별
+const SP_W = { 기본: [1.56, 1.46, 1.46, 1.46, 1.36], 적극: [1.55, 1.45, 1.45, 1.45, 1.35], 분업: [1.52, 1.42, 1.42, 1.42, 1.32] };
+const CP_W = 0.85;
+// 중계: 1RP~6RP 보직 순서
+const RELAY_ROLES = {
+  '114': ['승리1', '추격1', '롱릴1', '롱릴2', '롱릴3', '롱릴4'],
+  '141': ['승리1', '추격1', '추격2', '롱릴1', '추격3', '추격4'],
+  '240': ['승리1', '추격1', '승리2', '추격2', '추격3', '추격4'],
+  '330': ['셋업1', '추격1', '셋업2', '승리1', '추격2', '추격3'],
+};
+// 배율은 등판 차례(승리조 → 추격조 → 롱릴리프)에 붙음
+//  330 분업은 승리1 → 셋업1 → 셋업2, 분업이 아니면 셋업1 → 셋업2 → 승리1 을 승리조 1~3번째로 봄
+const RELAY_SEQ = {
+  '114': ['승리1', '추격1', '롱릴1', '롱릴2', '롱릴3', '롱릴4'],
+  '141': ['승리1', '추격1', '추격2', '추격3', '추격4', '롱릴1'],
+  '240': ['승리1', '승리2', '추격1', '추격2', '추격3', '추격4'],
+  '330': ['셋업1', '셋업2', '승리1', '추격1', '추격2', '추격3'],
+};
+const RELAY_SEQ_SPLIT = ['승리1', '셋업1', '셋업2', '추격1', '추격2', '추격3'];
+// 키: 승리조 전술/추격조 전술
+const RELAY_W = {
+  '114': { '기본/기본': [1, 0.6, 0.23, 0.02, 0, 0], '적극/기본': [0.83, 0.79, 0.26, 0.02, 0, 0] },
+  '141': { '기본/기본': [0.99, 0.61, 0.05, 0, 0, 0.2], '기본/적극': [1, 0.45, 0.14, 0.04, 0.01, 0.21], '적극/기본': [0.82, 0.79, 0.09, 0, 0, 0.2], '적극/적극': [0.83, 0.59, 0.19, 0.07, 0.02, 0.2] },
+  '240': { '기본/기본': [1.07, 0.23, 0.51, 0.04, 0, 0], '기본/적극': [1.07, 0.23, 0.38, 0.11, 0.04, 0.02], '적극/기본': [0.91, 0.36, 0.57, 0.06, 0, 0], '적극/적극': [0.91, 0.36, 0.43, 0.14, 0.05, 0.01] },
+  '330': { '기본/기본': [1.07, 0.23, 0.03, 0.48, 0.04, 0], '기본/적극': [1.09, 0.24, 0.02, 0.36, 0.1, 0.04], '적극/기본': [0.91, 0.37, 0.07, 0.51, 0.04, 0], '적극/적극': [0.93, 0.37, 0.07, 0.38, 0.11, 0.04], '분업/기본': [0.14, 0.56, 0.68, 0.56, 0.09, 0.02], '분업/적극': [0.15, 0.56, 0.68, 0.45, 0.15, 0.06] },
+};
+// 전술 능력치 보너스(변화·구위·제구 모두): 승리조 적극 +1 · 분업 +3, 추격조 적극 +2
+const WIN_STAT = { 적극: 1, 분업: 3 };
+const CHASE_STAT = { 적극: 2 };
+const TACTIC_PT = 2.4; // 스탯 1 × 불펜 가중치 합(0.9+1.25+0.25)
+
+// 전술 하나를 풀어 놓은 표: roles(1RP~6RP 보직), weight(보직), bonus(보직), sp(선발 배율), cp
+// 분업은 330에서만, 추격조 적극은 추격조 2명 이상(114 제외)에서만 적용
+function bullpen(tactic, winTeam, chaseTeam) {
+  const tac = s(tactic);
+  const roles = RELAY_ROLES[tac] || [];
+  const win = s(winTeam) === '분업' ? (tac === '330' ? '분업' : '기본') : s(winTeam) === '적극' ? '적극' : '기본';
+  const chase = s(chaseTeam) === '적극' && tac !== '114' ? '적극' : '기본';
+  const seq = win === '분업' ? RELAY_SEQ_SPLIT : RELAY_SEQ[tac] || [];
+  const tbl = (RELAY_W[tac] || {})[`${win}/${chase}`] || [];
+  return {
+    roles, win, chase, cp: CP_W, sp: SP_W[win], rpSum: sum(tbl),
+    weight: (role) => n(tbl[seq.indexOf(role)]),
+    bonus: (role) => {
+      if (!roles.includes(role)) return 0;
+      const st = left2(role) === '추격' ? CHASE_STAT[chase] : left2(role) === '롱릴' ? 0 : WIN_STAT[win];
+      return Math.round(n(st) * TACTIC_PT * 100) / 100;
+    },
+  };
+}
+
 export function relayOrder(tactic) {
   return ({ '330': '셋1 추1 셋2 승1 추2 추3', '240': '승1 추1 승2 추2 추3 추4', '114': '승1 추1 롱1 롱2 롱3 롱4', '141': '승1 추1 추2 롱1 추3 추4' })[s(tactic)] || '투수전술 선택';
 }
 
-export const blankBatter = (pos = '') => ({ pos, name: '', power: '', contact: '', eye: '', patience: '', skill: '', white: 0, cold: 0, fullSwing: '범부', clutch: '범부', gakjam: '개방X', leftBat: false, launch: '', potm: '' });
+export const blankBatter = (pos = '') => ({ pos, order: '', name: '', power: '', contact: '', eye: '', patience: '', skill: '', white: 0, cold: 0, fullSwing: '범부', clutch: '범부', gakjam: '개방X', leftBat: false, launch: '', potm: '' });
 export const blankPitcher = (pos = '') => ({ pos, name: '', stuff: '', velo: '', control: '', skill: '', long: '범부', calm: '범부', gakjam: '개방X', lefty: false, potm: '' });
 
 export function defaultCalc() {
@@ -148,7 +231,7 @@ export function defaultCalc() {
 }
 
 // 타자 한 명의 보정스탯 (타자 표·선수 비교 공통)
-function batterScore(b, bBuff) {
+function batterScore(b, natLv) {
   const bonus = potmBonus(b.potm);
   const has = (v) => s(v) !== '';
   const power = has(b.power) ? n(b.power) + bonus : 0;
@@ -158,8 +241,8 @@ function batterScore(b, bBuff) {
   const L = launchInfo(b.launch, power, b.skill);
   const launchBonus = L ? L.bonus : 0;
   const score = power + contact * 0.85 + eye * 0.4 + pat * 0.15 + n(b.skill) - n(b.white) * 1.5 - n(b.cold) * 3
-    + fullSwingPts(b.fullSwing) + clutchPts(b.clutch) + gakjamPts(b.gakjam) - (b.leftBat ? 4 : 0) + bBuff + launchBonus;
-  return { bonus, power, contact, eye, patience: pat, launchBonus, score };
+    + fullSwingPts(b.fullSwing) + clutchPts(b.clutch) + gakjamPts(b.gakjam) - (b.leftBat ? 4 : 0) + buffBatter(natLv) + launchBonus;
+  return { bonus, power, contact, eye, patience: pat, launchBonus, score, ab: batterAb(power, contact, eye, pat, natBatter(natLv)) };
 }
 
 // 투수 한 명의 보정스탯 (role: 선발/불펜, natPitch·catchLead: 국에·포수리드 단계, tactic: 중계 전술 보너스)
@@ -177,40 +260,34 @@ function pitcherScore(p, natPitch, catchLead, role = '선발', tactic = 0) {
 
 export function computeCalc(st) {
   const S = st.settings;
-  const tac = s(S.tactic);
-  const bBuff = buffBatter(S.batterBuff);
+  const bp = bullpen(S.tactic, S.winTeam, S.chaseTeam);
 
-  const batters = st.batters.map((b) => batterScore(b, bBuff));
+  const orders = battingOrders(st.batters);
+  const batters = st.batters.map((b, i) => {
+    const x = batterScore(b, S.batterBuff);
+    return { ...x, order: orders[i], ...batterShare(x.ab, x.score, orders[i]) };
+  });
+  const batterSum = sum(batters.map((b) => b.share));
 
-  // 중계 전술 보너스(행마다 원본 수식이 다름 → 그대로 이식)
-  // 2.4 = 스탯 1 × 가중치 합(선발 1+1.15+0.25, 불펜 0.9+1.25+0.25 모두 2.4)
-  const W = s(S.winTeam), C = s(S.chaseTeam);
-  const tacticBonus = [
-    0, 0, 0, 0, 0,
-    /*1RP*/ (tac === '330' && W === '분업') ? 4.8 : (tac === '330' && W === '적극') ? 2.4 : (tac === '240' && W === '적극') ? 2.4 : 0,
-    /*2RP*/ tac === '114' ? 0 : (C === '적극' ? 2.4 : 0),
-    /*3RP*/ (tac === '330' && W === '분업') ? 4.8 : (tac === '330' && W === '적극') ? 2.4 : (tac === '240' && W === '적극') ? 2.4 : (tac === '141' && C === '적극') ? 2.4 : 0,
-    /*4RP*/ (tac === '330' && W === '분업') ? 4.8 : (tac === '330' && W === '적극') ? 2.4 : (tac === '240' && C === '적극') ? 2.4 : 0,
-    /*5RP*/ tac === '114' ? 0 : (C === '적극' ? 2.4 : 0),
-    /*6RP*/ tac === '114' ? 0 : (C === '적극' ? 2.4 : 0),
-    /*CP*/ 0,
-  ];
-
-  // 1~5SP = 선발, 1~6RP·CP = 불펜
-  const pitchers = st.pitchers.map((p, i) => pitcherScore(p, S.pitcherBuff, S.catcherLead, i < 5 ? '선발' : '불펜', tacticBonus[i]));
+  // 1~5SP = 선발, 1~6RP·CP = 불펜. 1RP~6RP 보직은 전술별 중계 순서를 따름
+  const pitchers = st.pitchers.map((p, i) => {
+    const slotRole = i >= 5 && i <= 10 ? bp.roles[i - 5] || '' : '';
+    const x = pitcherScore(p, S.pitcherBuff, S.catcherLead, i < 5 ? '선발' : '불펜', bp.bonus(slotRole));
+    return { ...x, slotRole, weight: i === 11 ? bp.cp : bp.weight(slotRole) };
+  });
+  const sp = pitchers.slice(0, 5).map((p) => p.score);
+  sp.forEach((_, i) => { pitchers[i].weight = bp.sp[rankOf(sp, i) - 1]; });
 
   const bs = batters.map((b) => b.score);
   const core = (large(bs, 1) + large(bs, 2) + large(bs, 3)) / 3;
   const upper = (large(bs, 4) + large(bs, 5)) / 2;
   const middle = (large(bs, 6) + large(bs, 7)) / 2;
   const lower = (large(bs, 8) + large(bs, 9)) / 2;
-  const batterSum = core * 1.3 * 3 + upper * 1.15 * 2 + middle * 1 * 2 + lower * 0.75 * 2;
 
-  const sp = pitchers.slice(0, 5).map((p) => p.score);
-  const starterSum = large(sp, 1) * 1.4 + large(sp, 2) * 1.3 + large(sp, 3) * 1.3 + large(sp, 4) * 1.3 + large(sp, 5) * 1.2;
-  const P = pitchers.map((p) => p.score);
-  const relieverSum = P[5] * 0.8 + P[6] * 0.7 + P[7] * 0.5 + P[8] * 0.3 + P[9] * 0.1;
-  const closerSum = P[11] * 0.8;
+  const part = (a, b) => sum(pitchers.slice(a, b).map((p) => p.weight * p.score));
+  const starterSum = part(0, 5);
+  const relieverSum = part(5, 11);
+  const closerSum = part(11, 12);
   const pitcherSum = starterSum + relieverSum + closerSum;
 
   const cmp = st.compare || { b: [], p: [] };
@@ -219,16 +296,16 @@ export function computeCalc(st) {
     batters, pitchers,
     total: batterSum + pitcherSum,
     batterSum, pitcherSum, starterSum, relieverSum, closerSum,
-    batterAvg: batterSum / 9.7, pitcherAvg: pitcherSum / 9.7,
+    batterAvg: batterSum / BAT_W_SUM, pitcherAvg: pitcherSum / (sum(bp.sp) + bp.rpSum + bp.cp),
     groups: { core, upper, middle, lower },
-    starterAvg: starterSum / 6.5, relieverAvg: relieverSum / 2.4, closer: P[11],
-    relayOrder: relayOrder(tac),
+    starterAvg: starterSum / sum(bp.sp), relieverAvg: bp.rpSum ? relieverSum / bp.rpSum : 0, closer: pitchers[11].score,
+    relayOrder: relayOrder(S.tactic), orderStatus: orderStatus(orders),
     compare: {
       b: (cmp.b || []).map((r) => n(r.p) + n(r.c) * 0.85 + n(r.e) * 0.4),
       p: (cmp.p || []).map((r) => trainValue(r.stuff, r.velo, r.control, pitchRole(r.role))),
     },
     playerCmp: {
-      b: (pc.b || []).map((b) => batterScore(b, bBuff)),
+      b: (pc.b || []).map((b) => batterScore(b, S.batterBuff)),
       p: (pc.p || []).map((p) => pitcherScore(p, S.pitcherBuff, S.catcherLead, pitchRole(p.role))),
     },
   };
@@ -249,14 +326,6 @@ export const SETDECK_LABELS = {
 };
 export const MGR_BATTER_POS = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 export const MGR_PITCHER_POS = ['1SP', '2SP', '3SP', '4SP', '5SP', '1RP', '2RP', '3RP', '4RP', '5RP', '6RP', 'CP'];
-const RELAY_ROLES = {
-  '114': ['승리1', '추격1', '롱릴1', '롱릴2', '롱릴3', '롱릴4'],
-  '141': ['승리1', '추격1', '추격2', '롱릴1', '추격3', '추격4'],
-  '240': ['승리1', '추격1', '승리2', '추격2', '추격3', '추격4'],
-  '330': ['셋업1', '추격1', '셋업2', '승리1', '추격2', '추격3'],
-};
-const RELAY_WEIGHTS = [0.8, 0.7, 0.5, 0.3, 0.1, 0];
-
 const emptyTrain = (k) => Array.from({ length: k }, () => ['', '', '']);
 export function emptyBatterDB() {
   return { s75: false, s180: false, s185: false, potteum: false, pos: '', type: '', awaken: '', year: '', name: '', full: '', clutch: '', song: '', gakjam: '', sk1: '', lv1: '', sk2: '', lv2: '', sk3: '', lv3: '', train: emptyTrain(4), hand: '', launch: '', white: '', cold: '' };
@@ -531,7 +600,7 @@ function setdeckPitcher(T, sd, h, f, isStarter) {
 export function computeManager(st) {
   const T = st.team;
   const sd = T.setdeck || {};
-  const tac = s(T.tactic), W = s(T.winTeam), C = s(T.chaseTeam);
+  const tac = s(T.tactic), W = s(T.winTeam);
   const syn = T.synergy || {};
   const lk = T.locker || {}, cb = T.captainBonus || {}, pcb = T.pCaptainBonus || {};
 
@@ -542,6 +611,7 @@ export function computeManager(st) {
 
   // ---- 타자 라인업 ----
   const bBuff = buffBatter(T.batterBuff);
+  const orders = battingOrders(st.lineupB);
   const lineupB = st.lineupB.map((L, i) => {
     const idx = findB(L.name);
     const r = idx >= 0 ? st.dbB[idx] : null;
@@ -564,6 +634,7 @@ export function computeManager(st) {
     const score = stats[0] + stats[1] * 0.85 + stats[2] * 0.4 + stats[3] * 0.15 + skill + zonePen + gak + leftPen + bBuff + lBonus;
     return {
       found: !!r, type: f, awaken: g, year: h, stats, skill, gak, set, pt, launchText, lBonus, leftPen, zonePen, score,
+      order: orders[i], ...batterShare(batterAb(stats[0], stats[1], stats[2], stats[3], natBatter(T.batterBuff)), score, orders[i]),
       grades: r ? { full: r.full, clutch: r.clutch, song: r.song, gakjam: r.gakjam } : {},
       skills: r ? [r.sk1, r.lv1, r.sk2, r.lv2, r.sk3, r.lv3] : [],
       db: c,
@@ -573,12 +644,12 @@ export function computeManager(st) {
   lineupB.forEach((x, i) => {
     const rk = rankOf(bScores, i);
     x.group = rk <= 3 ? '코어' : rk <= 5 ? '상위' : rk <= 7 ? '중위' : '하위';
-    x.weight = { 코어: 1.3, 상위: 1.15, 중위: 1, 하위: 0.75 }[x.group];
   });
-  const batterSum = lineupB.reduce((t, x) => t + x.weight * x.score, 0);
+  const batterSum = sum(lineupB.map((x) => x.share));
 
   // ---- 투수 라인업 ----
-  const roles = RELAY_ROLES[tac];
+  const bp = bullpen(T.tactic, T.winTeam, T.chaseTeam);
+  const roles = bp.roles;
   const rpRoles = st.lineupP.slice(5, 11).map((p) => s(p.role));
   const lineupP = st.lineupP.map((L, i) => {
     const idx = findP(L.name);
@@ -601,24 +672,16 @@ export function computeManager(st) {
     const w = PITCH_W[pRole];
     const skill = c ? c.skill : 0;
     const gak = c ? c.gak : 0;
-    // 전술 보너스 (1RP~6RP 행, 원본 BH33~BH38)
-    let tb = 0;
+    // 중계 전술 보너스·배율은 고른 보직 기준. 보직이 전술에 없거나 겹치면 0
     const role = s(L.role);
-    const chase = role.slice(0, 2) === '추격';
-    if (i === 5) tb = ((tac !== '114' && tac !== '141' && W === '적극') ? 2.4 : (tac === '330' && W === '분업') ? 4.8 : 0) + (chase && C === '적극' ? 2.4 : 0);
-    else if (i === 6) tb = (chase ? 0 : W === '적극' ? 2.4 : (tac === '330' && W === '분업') ? 4.8 : 0) + (chase && tac !== '114' && C === '적극' ? 2.4 : 0);
-    else if (i === 7) tb = (tac !== '330' ? 0 : W === '적극' ? 2.4 : W === '분업' ? 4.8 : 0) + (chase && C === '적극' ? 2.4 : 0);
-    else if (i >= 8 && i <= 10) tb = chase && C === '적극' ? 2.4 : 0;
+    const relay = i >= 5 && i <= 10;
+    const roleOk = relay && roles.includes(role) && rpRoles.filter((x) => x === role).length === 1;
+    const tb = roleOk ? bp.bonus(role) : 0;
     const score = stats[0] * w.c + stats[1] * w.s + stats[2] * w.ctl + skill + gak + tb
       + buffPitcher(T.pitcherBuff, pRole) + buffCatcher(T.catcherLead, pRole);
-    let weight = 0;
-    if (i >= 5 && i <= 10) {
-      const dup = rpRoles.filter((x) => x === role).length > 1;
-      const pos = roles ? roles.indexOf(role) : -1;
-      weight = dup || pos < 0 ? 0 : RELAY_WEIGHTS[pos];
-    } else if (i === 11) weight = 0.8;
+    const weight = i === 11 ? bp.cp : roleOk ? bp.weight(role) : 0;
     return {
-      found: !!r, type: f, awaken: g, year: h, stats, skill, gak, set, pt, role: pRole, tactic: tb, score, weight,
+      found: !!r, type: f, awaken: g, year: h, stats, skill, gak, set, pt, role: pRole, tactic: tb, score, weight, roleOk,
       grades: r ? { jang: r.jang, chim: r.chim, byun: r.byun, gakjam: r.gakjam } : {},
       skills: r ? [r.sk1, r.lv1, r.sk2, r.lv2, r.sk3, r.lv3] : [],
       db: c,
@@ -628,27 +691,27 @@ export function computeManager(st) {
   lineupP.slice(0, 5).forEach((x, i) => {
     const rk = rankOf(spScores, i);
     x.group = rk <= 1 ? '확신의 1선발' : rk <= 4 ? '적당한 선발' : '똥싸는 선발';
-    x.weight = { '확신의 1선발': 1.4, '적당한 선발': 1.3, '똥싸는 선발': 1.2 }[x.group];
+    x.weight = bp.sp[rk - 1];
   });
   const starterSum = lineupP.slice(0, 5).reduce((t, x) => t + x.weight * x.score, 0);
   const relieverSum = lineupP.slice(5, 11).reduce((t, x) => t + x.weight * x.score, 0);
-  const closerSum = lineupP[11].score * 0.8;
+  const closerSum = lineupP[11].score * bp.cp;
   const pitcherSum = starterSum + relieverSum + closerSum;
 
-  const zeroCount = lineupP.slice(5, 11).filter((x) => x.weight === 0).length;
-  const status = (tac !== '330' && W === '분업') ? '분업은 330만!' : zeroCount !== 1 ? '🚨 중계 배치 오류' : '✅ 중계 배치 정상';
+  const roleBad = lineupP.slice(5, 11).some((x) => !x.roleOk);
+  const status = (tac !== '330' && W === '분업') ? '분업은 330만!' : roleBad ? '🚨 중계 배치 오류' : '✅ 중계 배치 정상';
 
   return {
     dbB, dbP, lineupB, lineupP,
     total: batterSum + pitcherSum, batterSum, pitcherSum, starterSum, relieverSum, closerSum,
-    batterAvg: batterSum / 9.7, pitcherAvg: pitcherSum / 9.7,
+    batterAvg: batterSum / BAT_W_SUM, pitcherAvg: pitcherSum / (sum(bp.sp) + bp.rpSum + bp.cp),
     groups: {
       core: (large(bScores, 1) + large(bScores, 2) + large(bScores, 3)) / 3,
       upper: (large(bScores, 4) + large(bScores, 5)) / 2,
       middle: (large(bScores, 6) + large(bScores, 7)) / 2,
       lower: (large(bScores, 8) + large(bScores, 9)) / 2,
     },
-    starterAvg: starterSum / 6.5, relieverAvg: relieverSum / 2.4, closer: lineupP[11].score,
-    status, relayRoles: roles || [],
+    starterAvg: starterSum / sum(bp.sp), relieverAvg: bp.rpSum ? relieverSum / bp.rpSum : 0, closer: lineupP[11].score,
+    status, relayRoles: roles.map((x) => `${x} ×${bp.weight(x)}`), orderStatus: orderStatus(orders),
   };
 }
