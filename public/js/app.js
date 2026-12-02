@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js';
+import { createStore, isDemo, isAdminEmail } from './store.js';
 import { SITE_TITLE, ADMIN_EMAILS } from './config.js';
 import { computeCalc, computeManager, defaultCalc, defaultManager, importCalcToDB, blankBatter, blankPitcher } from './calc.js';
 import { importCalc, importManager, SHEETS } from './importer.js';
@@ -77,7 +77,7 @@ function header() {
       <a href="${link(me.uid)}" class="${page && page.uid === me.uid ? 'on' : ''}">내 덱</a>
       ${me.admin ? `<a href="#admin" class="${!page && location.hash === '#admin' ? 'on' : ''}">멤버 관리</a>` : ''}
     </nav>
-    <div class="me"><button type="button" class="me-btn" id="edit-alias" title="닉네임 변경">${avatar(me, 'sm')}<span class="me-name">${esc(dname(me))}</span></button>${me.admin ? '<span class="badge admin">관리자</span>' : ''}<button class="btn ghost sm" id="logout">로그아웃</button></div>` : ''}
+    <div class="me"><button type="button" class="me-btn" id="edit-alias" title="닉네임 변경">${avatar(me, 'sm')}<span class="me-name">${esc(dname(me))}</span></button>${me.admin ? '<span class="badge admin">관리자</span>' : me.sub ? '<span class="badge admin">부관리자</span>' : ''}<button class="btn ghost sm" id="logout">로그아웃</button></div>` : ''}
   </header>
   ${isDemo ? '<div class="demo-bar">데모 모드 — 이 브라우저에만 저장됩니다. 실제 서비스는 README 안내대로 Firebase를 연결하세요.</div>' : ''}`;
 }
@@ -214,7 +214,7 @@ async function renderHome() {
   $('main').innerHTML = `
     <div class="page-head">
       <h1>멤버</h1>
-      <p>${members.length}명 · 이름을 누르면 덱을 볼 수 있습니다. ${me.admin ? '관리자는 모든 멤버의 덱을 수정할 수 있습니다. 삭제·차단은 <a href="#admin">멤버 관리</a>에서 합니다.' : '수정은 본인 덱만 가능합니다.'}</p>
+      <p>${members.length}명 · 이름을 누르면 덱을 볼 수 있습니다. ${me.admin ? '관리자는 모든 멤버의 덱을 수정할 수 있습니다. 삭제·차단·부관리자 지정은 <a href="#admin">멤버 관리</a>에서 합니다.' : me.sub ? '부관리자는 모든 멤버의 덱을 수정할 수 있습니다.' : '수정은 본인 덱만 가능합니다.'}</p>
     </div>
     <table class="members">
       <thead><tr><th>멤버</th><th class="r" id="calc-sort-th" aria-sort="${ariaSort()}"><button type="button" class="sort-btn" id="calc-sort" title="계산기 총점으로 정렬">계산기 총점 <span class="arrow">${sortArrow()}</span></button></th><th class="r">관리기 총점</th><th class="r hide-sm">최근 수정</th></tr></thead>
@@ -239,8 +239,8 @@ async function renderAdmin() {
   page = null;
   app.innerHTML = `${header()}<main class="wrap"><p class="loading">멤버 정보를 불러오는 중…</p></main>`;
   wireHeader();
-  let members = [], blocked = [];
-  try { [members, blocked] = await Promise.all([store.listMembers(), store.listBlocked()]); }
+  let members = [], blocked = [], subs = [];
+  try { [members, blocked, subs] = await Promise.all([store.listMembers(), store.listBlocked(), store.listSubAdmins()]); }
   catch (e) { $('main').innerHTML = `<p class="err">불러오지 못했습니다: ${esc(e.message)}</p>`; return; }
   members.sort((a, b) => (b.lastLogin || 0) - (a.lastLogin || 0));
   blocked.sort((a, b) => (b.at || 0) - (a.at || 0));
@@ -249,7 +249,7 @@ async function renderAdmin() {
     const list = members.filter((m) => !q || [m.alias, m.name, m.email, m.nickname, m.team].some((v) => String(v || '').toLowerCase().includes(q)));
     if (!list.length) return `<tr><td colspan="9" class="muted">${q ? '검색 결과가 없습니다.' : '멤버가 없습니다.'}</td></tr>`;
     return list.map((m) => `<tr>
-      <td><a class="who" href="${link(m.uid)}">${avatar(m)}<span><b>${esc(dname(m))}</b>${m.uid === me.uid ? ' <span class="badge">나</span>' : ''}${m.alias ? '' : ' <span class="badge">닉네임 없음</span>'}${m.nickname ? `<small>게임 닉네임 · ${esc(m.nickname)}</small>` : ''}</span></a></td>
+      <td><a class="who" href="${link(m.uid)}">${avatar(m)}<span><b>${esc(dname(m))}</b>${m.uid === me.uid ? ' <span class="badge">나</span>' : ''}${m.alias ? '' : ' <span class="badge">닉네임 없음</span>'}${subs.includes(m.uid) ? ' <span class="badge admin">부관리자</span>' : ''}${m.nickname ? `<small>게임 닉네임 · ${esc(m.nickname)}</small>` : ''}</span></a></td>
       <td>${esc(m.name || '–')}<small class="muted block">${esc(m.email || '')}</small></td>
       <td>${esc(team(m))}</td>
       <td class="r num-cell">${fmt(m.calcTotal || 0)}</td>
@@ -257,13 +257,13 @@ async function renderAdmin() {
       <td class="muted nowrap">${fmtDate(m.createdAt)}</td>
       <td class="muted nowrap" title="${fmtDate(m.lastLogin)}">${timeAgo(m.lastLogin)}</td>
       <td class="muted nowrap" title="${fmtDate(m.updatedAt)}">${timeAgo(m.updatedAt)}</td>
-      <td class="r">${m.uid === me.uid ? '' : `<button class="btn danger sm" data-del="${esc(m.uid)}">삭제</button>`}</td>
+      <td class="r nowrap">${m.uid === me.uid || isAdminEmail(m.email) ? '' : `<button class="btn ghost sm" data-sub="${esc(m.uid)}">${subs.includes(m.uid) ? '부관리자 해제' : '부관리자 지정'}</button> <button class="btn danger sm" data-del="${esc(m.uid)}">삭제</button>`}</td>
     </tr>`).join('');
   };
   $('main').innerHTML = `
     <div class="page-head">
       <h1>멤버 관리</h1>
-      <p>멤버 ${members.length}명 · 차단 ${blocked.length}명 · 관리자만 볼 수 있는 페이지입니다.</p>
+      <p>멤버 ${members.length}명 · 부관리자 ${subs.length}명 · 차단 ${blocked.length}명 · 관리자만 볼 수 있는 페이지입니다. 부관리자는 모든 멤버의 덱을 수정할 수 있지만, 이 페이지(삭제·차단·부관리자 지정)에는 들어올 수 없습니다.</p>
     </div>
     <section class="panel">
       <div class="panel-head"><h3>현재 멤버</h3><input class="in admin-search" id="admin-q" type="search" placeholder="닉네임·이름·이메일·팀 검색" aria-label="멤버 검색"></div>
@@ -285,7 +285,20 @@ async function renderAdmin() {
         </tr>`).join('')}</tbody>
       </table></div>` : '<p class="empty">차단된 계정이 없습니다.</p>'}
     </section>`;
-  const wireDelete = () => app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => confirmDelete(members.find((m) => m.uid === b.dataset.del))));
+  const wireDelete = () => {
+    app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => confirmDelete(members.find((m) => m.uid === b.dataset.del))));
+    app.querySelectorAll('[data-sub]').forEach((b) => (b.onclick = async () => {
+      const m = members.find((x) => x.uid === b.dataset.sub);
+      const on = !subs.includes(m.uid);
+      const ok = await ask(on ? `${dname(m)}을(를) 부관리자로 지정할까요?` : `${dname(m)}의 부관리자를 해제할까요?`,
+        on ? '부관리자는 모든 멤버의 덱을 수정할 수 있습니다. 멤버 삭제·차단과 부관리자 지정은 할 수 없습니다. 상대가 다시 로그인하거나 새로고침하면 적용됩니다.'
+          : '해제하면 본인 덱만 수정할 수 있습니다. 상대가 새로고침하면 적용됩니다.',
+        on ? '지정' : '해제', on ? 'primary' : 'danger');
+      if (!ok) return;
+      try { await store.setSubAdmin(m.uid, on); toast(on ? '부관리자로 지정했습니다.' : '부관리자를 해제했습니다.'); renderAdmin(); }
+      catch (e) { toast('변경하지 못했습니다: ' + e.message, 'err'); }
+    }));
+  };
   wireDelete();
   $('#admin-q').oninput = (e) => { $('#admin-members').innerHTML = memberRows(e.target.value.trim().toLowerCase()); wireDelete(); };
   app.querySelectorAll('[data-unblock]').forEach((b) => (b.onclick = async () => {
@@ -342,8 +355,8 @@ async function openDeck(uid, tab, sub) {
       [member, deck] = await Promise.all([store.getMember(uid), store.getDeck(uid)]);
     } catch (e) { $('main').innerHTML = `<p class="err">불러오지 못했습니다: ${esc(e.message)}</p>`; return; }
     if (!member) { $('main').innerHTML = '<p class="err">없는 멤버이거나 삭제된 멤버입니다. <a href="#home">멤버 목록으로</a></p>'; return; }
-    // 본인 덱은 수정 가능, 관리자는 다른 멤버 덱도 수정 가능
-    page = { uid, member, deck: normalize(deck), ro: uid !== me.uid && !me.admin };
+    // 본인 덱은 수정 가능, 관리자·부관리자는 다른 멤버 덱도 수정 가능
+    page = { uid, member, deck: normalize(deck), ro: uid !== me.uid && !me.admin && !me.sub };
   }
   page.tab = tab === 'mgr' ? 'mgr' : 'calc';
   page.sub = MGR_TABS.some(([k]) => k === sub) ? sub : 'team';
@@ -360,7 +373,7 @@ function renderDeck() {
       <div class="who big">${avatar(P.member, 'lg')}<div>
         <h1>${esc(dname(P.member))}${nick ? ` <small>${esc(nick)}</small>` : ''}</h1>
         <p>${P.ro ? '<span class="badge view">보기 전용</span> 다른 멤버의 덱은 볼 수만 있습니다.'
-          : P.uid !== me.uid ? '<span class="badge admin">관리자 수정</span> 다른 멤버의 덱입니다. 입력하면 이 멤버의 덱에 자동으로 저장됩니다. <span class="save" id="savestate">저장됨</span>'
+          : P.uid !== me.uid ? `<span class="badge admin">${me.admin ? '관리자' : '부관리자'} 수정</span> 다른 멤버의 덱입니다. 입력하면 이 멤버의 덱에 자동으로 저장됩니다. <span class="save" id="savestate">저장됨</span>`
           : '내 덱 · 입력하면 자동으로 저장됩니다. <span class="save" id="savestate">저장됨</span>'}</p>
       </div></div>
       ${P.ro ? '' : `<div class="deck-actions">

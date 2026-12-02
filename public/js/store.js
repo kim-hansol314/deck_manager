@@ -38,6 +38,7 @@ async function firebaseStore() {
         try {
           const blocked = await F.getDoc(F.doc(db, 'blocked', u.uid));
           if (blocked.exists()) { await A.signOut(auth); return cb(null, '관리자가 삭제한 계정입니다. 다시 사용하려면 관리자에게 차단 해제를 요청하세요.'); }
+          user.sub = !user.admin && (await F.getDoc(F.doc(db, 'subadmins', u.uid))).exists();
           const ref = F.doc(db, 'users', u.uid);
           const snap = await F.getDoc(ref);
           const now = Date.now();
@@ -86,6 +87,7 @@ async function firebaseStore() {
       const batch = F.writeBatch(db);
       batch.delete(F.doc(db, 'decks', uid));
       batch.delete(F.doc(db, 'users', uid));
+      batch.delete(F.doc(db, 'subadmins', uid));
       if (block) batch.set(F.doc(db, 'blocked', uid), { at: Date.now(), name: m.name || '', alias: m.alias || '', email: m.email || '' });
       await batch.commit();
     },
@@ -94,6 +96,16 @@ async function firebaseStore() {
       return qs.docs.map((d) => ({ uid: d.id, ...d.data() }));
     },
     async unblock(uid) { await F.deleteDoc(F.doc(db, 'blocked', uid)); },
+    // 부관리자 uid 목록 / 지정·해제 (관리자만)
+    async listSubAdmins() {
+      const qs = await F.getDocs(F.collection(db, 'subadmins'));
+      return qs.docs.map((d) => d.id);
+    },
+    async setSubAdmin(uid, on) {
+      const ref = F.doc(db, 'subadmins', uid);
+      if (on) await F.setDoc(ref, { at: Date.now(), by: auth.currentUser ? auth.currentUser.uid : '' });
+      else await F.deleteDoc(ref);
+    },
   };
 }
 
@@ -103,6 +115,7 @@ async function firebaseStore() {
 function demoStore() {
   const K = 'potm-demo-v1';
   const load = () => { try { return JSON.parse(localStorage.getItem(K)) || { users: {}, decks: {}, blocked: {}, session: null }; } catch { return { users: {}, decks: {}, blocked: {}, session: null }; } };
+  const subs = (d) => d.subadmins || {};
   const save = (d) => { try { localStorage.setItem(K, JSON.stringify(d)); } catch {} };
   let listener = null;
   const emit = () => {
@@ -110,7 +123,7 @@ function demoStore() {
     const s = d.session;
     if (!s) return listener && listener(null);
     if (d.blocked[s.uid]) { d.session = null; save(d); return listener && listener(null, '관리자가 삭제한 계정입니다.'); }
-    listener && listener({ ...s, alias: (d.users[s.uid] && d.users[s.uid].alias) || '', team: (d.users[s.uid] && d.users[s.uid].team) || '', admin: isAdminEmail(s.email) });
+    listener && listener({ ...s, alias: (d.users[s.uid] && d.users[s.uid].alias) || '', team: (d.users[s.uid] && d.users[s.uid].team) || '', admin: isAdminEmail(s.email), sub: !isAdminEmail(s.email) && !!subs(d)[s.uid] });
   };
   const guard = (uid) => { const s = load().session; if (!s || s.uid !== uid) throw new Error('본인 데이터만 수정할 수 있습니다.'); };
   const guardAdmin = () => { const s = load().session; if (!s || !isAdminEmail(s.email)) throw new Error('관리자만 삭제할 수 있습니다.'); };
@@ -139,7 +152,7 @@ function demoStore() {
     },
     async saveDeck(uid, deck, summary) {
       const s = load().session;
-      if (!(s && isAdminEmail(s.email))) guard(uid);
+      if (!(s && (isAdminEmail(s.email) || subs(load())[s.uid]))) guard(uid);
       const d = load(); const now = Date.now();
       d.decks[uid] = JSON.stringify(deck);
       d.users[uid] = { ...d.users[uid], ...summary, updatedAt: now };
@@ -149,12 +162,18 @@ function demoStore() {
       guardAdmin();
       const uid = m.uid;
       const d = load();
-      delete d.decks[uid]; delete d.users[uid];
+      delete d.decks[uid]; delete d.users[uid]; if (d.subadmins) delete d.subadmins[uid];
       if (block) d.blocked[uid] = { at: Date.now(), name: m.name || '', alias: m.alias || '', email: m.email || '' };
       save(d);
     },
     async listBlocked() { return Object.entries(load().blocked).map(([uid, b]) => ({ uid, ...b })); },
     async unblock(uid) { guardAdmin(); const d = load(); delete d.blocked[uid]; save(d); },
+    async listSubAdmins() { return Object.keys(subs(load())); },
+    async setSubAdmin(uid, on) {
+      guardAdmin(); const d = load(); d.subadmins = subs(d);
+      if (on) d.subadmins[uid] = { at: Date.now() }; else delete d.subadmins[uid];
+      save(d);
+    },
   };
 }
 
