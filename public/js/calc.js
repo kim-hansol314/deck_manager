@@ -715,3 +715,9 @@ export function computeManager(st) {
     status, relayRoles: roles.map((x) => `${x} ×${bp.weight(x)}`), orderStatus: orderStatus(orders),
   };
 }
+
+// 엑셀 내보내기(exporter.js)가 기준표·수식을 만들 때 쓰는 내부 함수
+export const _x = {
+  natBatter, buffBatter, buffPitcher, buffCatcher, bullpen, fullSwingPts, clutchPts, gakjamPts, longPts, calmPts,
+  findSkill, SKILL_B, SKILL_P, ROLE_TAGS, potential, BASE_SKILL_TYPES, BAT_W_SUM,
+};

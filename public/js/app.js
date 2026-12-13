@@ -2,6 +2,7 @@ import { createStore, isDemo, isAdminEmail } from './store.js';
 import { SITE_TITLE, ADMIN_EMAILS } from './config.js';
 import { computeCalc, computeManager, defaultCalc, defaultManager, importCalcToDB, blankBatter, blankPitcher } from './calc.js';
 import { importCalc, importManager, SHEETS } from './importer.js';
+import { buildWorkbook, workbookBytes, readExported } from './exporter.js';
 import { bind, getPath, setPath, cmpLoadOptions, renderCalc, calcOutputs, renderManager, managerOutputs, MGR_TABS, datalists, esc, fmt } from './views.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -376,10 +377,11 @@ function renderDeck() {
           : P.uid !== me.uid ? `<span class="badge admin">${me.admin ? '관리자' : '부관리자'} 수정</span> 다른 멤버의 덱입니다. 입력하면 이 멤버의 덱에 자동으로 저장됩니다. <span class="save" id="savestate">저장됨</span>`
           : '내 덱 · 입력하면 자동으로 저장됩니다. <span class="save" id="savestate">저장됨</span>'}</p>
       </div></div>
-      ${P.ro ? '' : `<div class="deck-actions">
-        <label class="btn ghost" title="기존 POTM 엑셀(.xlsm) 내용을 불러옵니다">엑셀 가져오기<input type="file" id="xl" accept=".xlsm,.xlsx,.xls" hidden></label>
-        <button class="btn ghost" id="reset-tab">이 탭 비우기</button>
-      </div>`}
+      <div class="deck-actions">
+        <button class="btn ghost" id="xl-out" title="입력값과 계산 결과를 엑셀(.xlsx) 파일로 저장합니다">엑셀 내보내기</button>
+        ${P.ro ? '' : `<label class="btn ghost" title="기존 POTM 엑셀(.xlsm) 또는 이 사이트에서 내보낸 엑셀을 불러옵니다">엑셀 가져오기<input type="file" id="xl" accept=".xlsm,.xlsx,.xls" hidden></label>
+        <button class="btn ghost" id="reset-tab">이 탭 비우기</button>`}
+      </div>
     </div>
     <div class="board" role="group" aria-label="점수판">
       <div class="cell main"><span class="lbl">${P.tab === 'calc' ? '계산기 총 보정' : '관리기 총 보정'}</span><b id="sb-total">0</b></div>
@@ -398,6 +400,7 @@ function renderDeck() {
   </main>`;
   wireHeader();
   const view = $('#view');
+  $('#xl-out').onclick = onExport;
   if (!P.ro) {
     view.addEventListener('input', onEdit);
     view.addEventListener('change', onEdit);
@@ -558,10 +561,21 @@ async function loadSheetJS() {
   await new Promise((res, rej) => {
     const s = document.createElement('script');
     s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
-    s.onload = res; s.onerror = () => rej(new Error('엑셀 읽기 도구를 불러오지 못했습니다.'));
+    s.onload = res; s.onerror = () => rej(new Error('엑셀 도구를 불러오지 못했습니다.'));
     document.head.appendChild(s);
   });
   return window.XLSX;
+}
+// 내보내기는 서식(색·테두리·드롭다운)까지 쓰는 ExcelJS 사용
+async function loadExcelJS() {
+  if (window.ExcelJS) return window.ExcelJS;
+  await new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    s.onload = res; s.onerror = () => rej(new Error('엑셀 도구를 불러오지 못했습니다.'));
+    document.head.appendChild(s);
+  });
+  return window.ExcelJS;
 }
 async function onImport(e) {
   const f = e.target.files[0];
@@ -570,6 +584,18 @@ async function onImport(e) {
   try {
     const XLSX = await loadSheetJS();
     const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+    // 이 사이트에서 내보낸 파일이면 숨김 시트의 원본으로 그대로 복원
+    const saved = readExported(wb);
+    if (saved) {
+      if (!(await ask(`${f.name}의 계산기·관리기 내용으로 지금 데이터를 덮어쓸까요?`, '이 사이트에서 내보낸 파일입니다(엑셀에서 고친 값 포함). 지금 입력된 값은 사라집니다.', '덮어쓰기'))) return;
+      const d = normalize(saved);
+      page.deck.calc = d.calc;
+      page.deck.manager = d.manager;
+      renderDeck();
+      scheduleSave();
+      toast('계산기·관리기 데이터를 가져왔습니다.');
+      return;
+    }
     const get = (sh, a) => { const ws = wb.Sheets[sh]; const c = ws && ws[a]; return c ? c.v : null; };
     const hasC = wb.SheetNames.includes(SHEETS.SHEET_CALC), hasM = wb.SheetNames.includes(SHEETS.SHEET_MGR);
     if (!hasC && !hasM) throw new Error(`'${SHEETS.SHEET_CALC}' 또는 '${SHEETS.SHEET_MGR}' 시트가 없는 파일입니다.`);
@@ -581,6 +607,29 @@ async function onImport(e) {
     scheduleSave();
     toast(`${parts} 데이터를 가져왔습니다.`);
   } catch (err) { toast('가져오지 못했습니다: ' + err.message, 'err'); }
+}
+// ---- 엑셀 내보내기 ----
+async function onExport() {
+  const btn = $('#xl-out');
+  btn.disabled = true;
+  try {
+    const ExcelJS = await loadExcelJS();
+    const who = page.deck.manager.team.nickname || dname(page.member);
+    const bytes = await workbookBytes(ExcelJS, buildWorkbook(page.deck, who));
+    const d = new Date();
+    const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    const safe = String(who).replace(/[\\/:*?"<>|]/g, '_').trim() || '덱';
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `덱보정_${safe}_${ymd}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast('엑셀 파일로 내보냈습니다.');
+  } catch (err) { toast('내보내지 못했습니다: ' + err.message, 'err'); }
+  finally { btn.disabled = false; }
 }
 // 선수 비교 한 줄: from = 계산기 표의 행 번호(불러오기) 또는 null(지우기)
 function setCmpRow(key, from) {
