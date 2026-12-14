@@ -88,6 +88,8 @@ export function renderCalc(st) {
       <td class="c">${chk(p + '.leftBat', { label: '좌타' })}</td>
       <td>${num(p + '.launch', { cls: 'xs', label: '발사각' })}<small class="hint" data-out="c.b.${i}.launch"></small></td>
       <td>${sel(p + '.potm', OPTIONS.potm, { blankLabel: '없음' })}</td>
+      <td>${sel(p + '.gasa', OPTIONS.debuff, { blankLabel: '없음', label: '가사' })}</td>
+      <td>${sel(p + '.journey', OPTIONS.debuff, { blankLabel: '없음', label: '저니' })}</td>
     </tr>`;
   }).join('');
   const pRows = st.calc.pitchers.map((x, i) => {
@@ -105,6 +107,8 @@ export function renderCalc(st) {
       <td>${sel(p + '.gakjam', OPTIONS.gakjamCalc)}</td>
       <td class="c">${chk(p + '.lefty', { label: '좌완' })}</td>
       <td>${sel(p + '.potm', OPTIONS.potm, { blankLabel: '없음' })}</td>
+      <td>${sel(p + '.gasa', OPTIONS.debuff, { blankLabel: '없음', label: '가사' })}</td>
+      <td>${sel(p + '.journey', OPTIONS.debuff, { blankLabel: '없음', label: '저니' })}</td>
       <td class="out-c">${out(`c.p.${i}.tactic`)}</td>
       <td class="out-c">${out(`c.p.${i}.w`)}</td>
     </tr>`;
@@ -126,7 +130,7 @@ export function renderCalc(st) {
     <div class="panel-head"><h3>타자</h3><div class="mini-sum">보정 합 <b data-out="c.bsum"></b> · 평균 <b data-out="c.bavg"></b></div></div>
     <p class="help">스탯은 POTM 보너스를 뺀 <b>기본값</b>을 입력하세요. POTM을 고르면 원본 매크로처럼 스탯마다 보너스가 자동으로 더해집니다(작은 회색 숫자). 발사각에는 숫자만 입력합니다. <b>타순(1~9)</b>을 넣으면 타순별 배율로 총점에 들어갑니다. <span class="status" data-out="c.ostatus"></span></p>
     <div class="tbl-wrap"><table class="grid">
-      <thead><tr><th>포지션</th><th>타순</th><th>이름</th><th>보정스탯</th><th>파워</th><th>정확</th><th>선구</th><th>인내</th><th>스킬점수</th><th>흰존</th><th>콜존</th><th>풀스윙</th><th>클러치</th><th>각잠</th><th>좌타</th><th>발사각</th><th>POTM</th></tr></thead>
+      <thead><tr><th>포지션</th><th>타순</th><th>이름</th><th>보정스탯</th><th>파워</th><th>정확</th><th>선구</th><th>인내</th><th>스킬점수</th><th>흰존</th><th>콜존</th><th>풀스윙</th><th>클러치</th><th>각잠</th><th>좌타</th><th>발사각</th><th>POTM</th><th>가사</th><th>저니</th></tr></thead>
       <tbody>${bRows}</tbody>
     </table></div>
     <div class="groups">
@@ -140,7 +144,7 @@ export function renderCalc(st) {
     <div class="panel-head"><h3>투수</h3><div class="mini-sum">보정 합 <b data-out="c.psum"></b> · 평균 <b data-out="c.pavg"></b></div></div>
     <p class="help">보정스탯 = 선발(1~5SP) 변화×1 + 구위×1.15 + 제구×0.25 / 불펜(1~6RP·CP) 변화×0.9 + 구위×1.25 + 제구×0.25 + 스킬·잠재·버프.${ctx.ro ? '' : ' 포지션 왼쪽 ⠿를 끌면 SP끼리, RP끼리 순서를 바꿀 수 있습니다.'}</p>
     <div class="tbl-wrap"><table class="grid">
-      <thead><tr><th>포지션</th><th>이름</th><th>보정스탯</th><th>변화</th><th>구위</th><th>제구</th><th>스킬점수</th><th>장억</th><th>침착</th><th>각잠</th><th title="점수에는 들어가지 않고 DB로 불러올 때만 씁니다">좌완</th><th>POTM</th><th>전술</th><th>배율</th></tr></thead>
+      <thead><tr><th>포지션</th><th>이름</th><th>보정스탯</th><th>변화</th><th>구위</th><th>제구</th><th>스킬점수</th><th>장억</th><th>침착</th><th>각잠</th><th title="점수에는 들어가지 않고 DB로 불러올 때만 씁니다">좌완</th><th>POTM</th><th>가사</th><th>저니</th><th>전술</th><th>배율</th></tr></thead>
       <tbody data-reorder="calc.pitchers">${pRows}</tbody>
     </table></div>
     <div class="groups">
@@ -224,6 +228,8 @@ function renderPlayerCmp(st) {
       <td class="c">${chk(p + '.leftBat', { label: '좌타' })}</td>
       <td>${num(p + '.launch', { cls: 'xs', label: '발사각' })}<small class="hint" data-out="c.pc.b.${i}.launch"></small></td>
       <td>${sel(p + '.potm', OPTIONS.potm, { blankLabel: '없음' })}</td>
+      <td>${sel(p + '.gasa', OPTIONS.debuff, { blankLabel: '없음', label: '가사' })}</td>
+      <td>${sel(p + '.journey', OPTIONS.debuff, { blankLabel: '없음', label: '저니' })}</td>
     </tr>`;
   }).join('');
   const pRows = N.map((i) => {
@@ -243,6 +249,8 @@ function renderPlayerCmp(st) {
       <td>${sel(p + '.gakjam', OPTIONS.gakjamCalc)}</td>
       <td class="c">${chk(p + '.lefty', { label: '좌완' })}</td>
       <td>${sel(p + '.potm', OPTIONS.potm, { blankLabel: '없음' })}</td>
+      <td>${sel(p + '.gasa', OPTIONS.debuff, { blankLabel: '없음', label: '가사' })}</td>
+      <td>${sel(p + '.journey', OPTIONS.debuff, { blankLabel: '없음', label: '저니' })}</td>
     </tr>`;
   }).join('');
   return `
@@ -250,11 +258,11 @@ function renderPlayerCmp(st) {
     <h3>선수 비교</h3>
     <p class="help">최대 3명을 위 타자·투수 표와 같은 공식으로 계산해 비교합니다. 차이는 1번 선수 기준입니다.${ctx.ro ? '' : ' "계산기에서 불러오기"로 위 표의 선수를 가져온 뒤 값을 바꿔 볼 수도 있고, 직접 입력해도 됩니다.'}</p>
     <div class="tbl-wrap"><table class="grid">
-      <thead><tr><th></th>${toolsTh}<th>이름</th><th>보정스탯</th><th>차이</th><th>파워</th><th>정확</th><th>선구</th><th>인내</th><th>스킬점수</th><th>흰존</th><th>콜존</th><th>풀스윙</th><th>클러치</th><th>각잠</th><th>좌타</th><th>발사각</th><th>POTM</th></tr></thead>
+      <thead><tr><th></th>${toolsTh}<th>이름</th><th>보정스탯</th><th>차이</th><th>파워</th><th>정확</th><th>선구</th><th>인내</th><th>스킬점수</th><th>흰존</th><th>콜존</th><th>풀스윙</th><th>클러치</th><th>각잠</th><th>좌타</th><th>발사각</th><th>POTM</th><th>가사</th><th>저니</th></tr></thead>
       <tbody>${bRows}</tbody>
     </table></div>
     <div class="tbl-wrap"><table class="grid">
-      <thead><tr><th></th>${toolsTh}<th>이름</th><th>보정스탯</th><th>차이</th><th>역할</th><th>변화</th><th>구위</th><th>제구</th><th>스킬점수</th><th>장억</th><th>침착</th><th>각잠</th><th>좌완</th><th>POTM</th></tr></thead>
+      <thead><tr><th></th>${toolsTh}<th>이름</th><th>보정스탯</th><th>차이</th><th>역할</th><th>변화</th><th>구위</th><th>제구</th><th>스킬점수</th><th>장억</th><th>침착</th><th>각잠</th><th>좌완</th><th>POTM</th><th>가사</th><th>저니</th></tr></thead>
       <tbody>${pRows}</tbody>
     </table></div>
   </section>`;

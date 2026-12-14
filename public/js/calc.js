@@ -53,6 +53,7 @@ export const OPTIONS = {
   ox: ['O', 'X'],
   side: ['', '좌', '우'],
   skillLv: [5, 6, 7, 8, 9, 10],
+  debuff: ['', '5렙', '6렙', '7렙', '8렙'], // 가사·저니 단계 (빈칸 = 없음)
   rpRoles: ['승리1', '승리2', '셋업1', '셋업2', '추격1', '추격2', '추격3', '추격4', '롱릴1', '롱릴2', '롱릴3', '롱릴4'],
 };
 
@@ -215,8 +216,8 @@ export function relayOrder(tactic) {
   return ({ '330': '셋1 추1 셋2 승1 추2 추3', '240': '승1 추1 승2 추2 추3 추4', '114': '승1 추1 롱1 롱2 롱3 롱4', '141': '승1 추1 추2 롱1 추3 추4' })[s(tactic)] || '투수전술 선택';
 }
 
-export const blankBatter = (pos = '') => ({ pos, order: '', name: '', power: '', contact: '', eye: '', patience: '', skill: '', white: 0, cold: 0, fullSwing: '범부', clutch: '범부', gakjam: '개방X', leftBat: false, launch: '', potm: '' });
-export const blankPitcher = (pos = '') => ({ pos, name: '', stuff: '', velo: '', control: '', skill: '', long: '범부', calm: '범부', gakjam: '개방X', lefty: false, potm: '' });
+export const blankBatter = (pos = '') => ({ pos, order: '', name: '', power: '', contact: '', eye: '', patience: '', skill: '', white: 0, cold: 0, fullSwing: '범부', clutch: '범부', gakjam: '개방X', leftBat: false, launch: '', potm: '', gasa: '', journey: '' });
+export const blankPitcher = (pos = '') => ({ pos, name: '', stuff: '', velo: '', control: '', skill: '', long: '범부', calm: '범부', gakjam: '개방X', lefty: false, potm: '', gasa: '', journey: '' });
 
 export function defaultCalc() {
   return {
@@ -230,6 +231,13 @@ export function defaultCalc() {
   };
 }
 
+// 가사·저니 감점: 단계(5~8렙)별 점수. 타자·선발·불펜(중계·마무리)마다 다름
+export const DEBUFF = {
+  gasa: { 타자: [-8.4, -9.8, -11.2, -12.4], 선발: [-8.4, -9.8, -11.2, -12.4], 불펜: [-9, -10.5, -12, -13.5] },
+  journey: { 타자: [-4.3, -6.45, -8.6, -10.75], 선발: [-4.07, -6.1, -8.14, -10.17], 불펜: [-4.07, -6.1, -8.14, -10.17] },
+};
+const debuffPts = (kind, lv, who) => { const i = OPTIONS.debuff.indexOf(s(lv)) - 1; return i >= 0 ? DEBUFF[kind][who][i] : 0; };
+
 // 타자 한 명의 보정스탯 (타자 표·선수 비교 공통)
 function batterScore(b, natLv) {
   const bonus = potmBonus(b.potm);
@@ -241,7 +249,8 @@ function batterScore(b, natLv) {
   const L = launchInfo(b.launch, power, b.skill);
   const launchBonus = L ? L.bonus : 0;
   const score = power + contact * 0.85 + eye * 0.4 + pat * 0.15 + n(b.skill) - n(b.white) * 1.5 - n(b.cold) * 3
-    + fullSwingPts(b.fullSwing) + clutchPts(b.clutch) + gakjamPts(b.gakjam) - (b.leftBat ? 4 : 0) + buffBatter(natLv) + launchBonus;
+    + fullSwingPts(b.fullSwing) + clutchPts(b.clutch) + gakjamPts(b.gakjam) - (b.leftBat ? 4 : 0) + buffBatter(natLv) + launchBonus
+    + debuffPts('gasa', b.gasa, '타자') + debuffPts('journey', b.journey, '타자');
   return { bonus, power, contact, eye, patience: pat, launchBonus, score, ab: batterAb(power, contact, eye, pat, natBatter(natLv)) };
 }
 
@@ -254,7 +263,8 @@ function pitcherScore(p, natPitch, catchLead, role = '선발', tactic = 0) {
   const velo = has(p.velo) ? n(p.velo) + bonus : 0;
   const control = has(p.control) ? n(p.control) + bonus : 0;
   const score = stuff * w.c + velo * w.s + control * w.ctl + n(p.skill) + longPts(p.long, role) + calmPts(p.calm, role)
-    + gakjamPts(p.gakjam) + buffPitcher(natPitch, role) + buffCatcher(catchLead, role) + tactic;
+    + gakjamPts(p.gakjam) + buffPitcher(natPitch, role) + buffCatcher(catchLead, role) + tactic
+    + debuffPts('gasa', p.gasa, role) + debuffPts('journey', p.journey, role);
   return { bonus, stuff, velo, control, role, tactic, score };
 }
 
@@ -719,5 +729,5 @@ export function computeManager(st) {
 // 엑셀 내보내기(exporter.js)가 기준표·수식을 만들 때 쓰는 내부 함수
 export const _x = {
   natBatter, buffBatter, buffPitcher, buffCatcher, bullpen, fullSwingPts, clutchPts, gakjamPts, longPts, calmPts,
-  findSkill, SKILL_B, SKILL_P, ROLE_TAGS, potential, BASE_SKILL_TYPES, BAT_W_SUM,
+  debuffPts, findSkill, SKILL_B, SKILL_P, ROLE_TAGS, potential, BASE_SKILL_TYPES, BAT_W_SUM,
 };

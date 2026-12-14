@@ -11,7 +11,7 @@ import {
 } from './calc.js';
 
 export const DATA_SHEET = '_data';
-const LAYOUT = 3; // 시트 배치가 바뀌면 올림 (가져오기에서 확인)
+const LAYOUT = 4; // 시트 배치가 바뀌면 올림 (가져오기에서 확인)
 const CHUNK = 30000; // 엑셀 셀 하나의 글자 수 한도(32767) 아래로 나눠 담음
 const SH = { ref: '기준표', calc: '계산기', team: '팀정보', lineup: '라인업', dbB: '타자DB', dbP: '투수DB' };
 
@@ -208,11 +208,13 @@ function buildRef() {
   const SPEC = table('특재 확률 (종류|변구합)', ['종류|합', '확률'], Object.entries(DATA.specialProb).flatMap(([t, rows]) => rows.map(([k, v]) => [`${t}|${k}`, v])));
   const PTK = table('포특 (행별 레벨 1~20)', [...Array.from({ length: 20 }, (_, k) => k + 1)], DATA.pottukRows.map((r) => Array.from({ length: 20 }, (_, k) => Number(r[k]) || 0)));
 
+  const DEBUFF = table('가사·저니 감점', ['단계', '가사 타자', '가사 선발', '가사 불펜', '저니 타자', '저니 선발', '저니 불펜'],
+    OPTIONS.debuff.filter(Boolean).map((lv) => [lv, ...['gasa', 'journey'].flatMap((k) => ['타자', '선발', '불펜'].map((w) => _x.debuffPts(k, lv, w)))]));
   // 드롭다운용 스킬 이름 목록 (목록에 없는 이름도 입력 가능)
   const SKNB = table('타자 스킬 이름', ['이름'], [..._x.SKILL_B.rows.keys()].filter(Boolean).map((n) => [n]));
   const SKNP = table('투수 스킬 이름', ['이름'], [..._x.SKILL_P.rows.keys()].filter(Boolean).map((n) => [n]));
 
-  return { sh, POTM, GRADE, BUFF, BATW, BP, RP, TACROLE, POTTEUM, AWB, AWP, TYPEB, TYPEP, BASELV, SKB, SKP, PGRP, PROB, SPEC, PTK, SKNB: SKNB.keys, SKNP: SKNP.keys };
+  return { sh, POTM, GRADE, BUFF, BATW, BP, RP, TACROLE, POTTEUM, AWB, AWP, TYPEB, TYPEP, BASELV, SKB, SKP, PGRP, PROB, SPEC, PTK, DEBUFF, SKNB: SKNB.keys, SKNP: SKNP.keys };
 }
 
 // ---- 수식 조각 --------------------------------------------------------
@@ -246,15 +248,18 @@ function frag(R) {
   const rpIdx = (role) => `MATCH(${role},${R.RP.keys},0)`;
   const rank = (range, first, cell) => `SUMPRODUCT((${range}>${cell})*1)+SUMPRODUCT((${first}:${cell}=${cell})*1)`;
   const pw = (role) => PITCH_W[role];
-  return { grade, buff, potm, skill, prob, launchBonus, launchText, share, weight, validOrder, bp, rpIdx, rank, pw };
+  // 가사·저니 감점: col 2~4 가사(타자·선발·불펜), 5~7 저니
+  const debuff = (cell, col) => `IFERROR(VLOOKUP(TRIM(${cell}),${R.DEBUFF.all},${col},0),0)`;
+  return { debuff, grade, buff, potm, skill, prob, launchBonus, launchText, share, weight, validOrder, bp, rpIdx, rank, pw };
 }
 
 // 입력칸 정의: [경로, 칸, 형식] — 쓰기와 다시 읽기에 함께 씀
 // 계산기: '덱파워 계산기'와 같은 열 순서(B 포지션 · C 이름 · D 보정스탯 · E~P 입력) 뒤에 추가 요소를 붙임
 const BAT_IN = [['pos', 'B', 'str'], ['name', 'C', 'str'], ['power', 'E', 'num'], ['contact', 'F', 'num'], ['eye', 'G', 'num'], ['patience', 'H', 'num'], ['skill', 'I', 'num'], ['white', 'J', 'num'], ['cold', 'K', 'num'],
-  ['fullSwing', 'L', 'str'], ['clutch', 'M', 'str'], ['gakjam', 'N', 'str'], ['leftBat', 'O', 'bool'], ['launch', 'P', 'num'], ['order', 'Q', 'num'], ['potm', 'R', 'str']];
+  ['fullSwing', 'L', 'str'], ['clutch', 'M', 'str'], ['gakjam', 'N', 'str'], ['leftBat', 'O', 'bool'], ['launch', 'P', 'num'], ['order', 'Q', 'num'], ['potm', 'R', 'str'], ['gasa', 'S', 'str'], ['journey', 'T', 'str']];
 const PIT_IN = [['pos', 'B', 'str'], ['name', 'C', 'str'], ['stuff', 'E', 'num'], ['velo', 'F', 'num'], ['skill', 'G', 'num'], ['long', 'H', 'str'], ['calm', 'I', 'str'], ['gakjam', 'J', 'str'], ['lefty', 'K', 'bool'],
-  ['control', 'L', 'num'], ['potm', 'M', 'str']];
+  ['control', 'L', 'num'], ['potm', 'M', 'str'], ['gasa', 'N', 'str'], ['journey', 'O', 'str']];
+const CALC_PANEL = ['Z', 'AA', 'AB']; // 오른쪽 점수 패널 열 (설명·항목·값)
 const C = { bat0: 7, pit0: 20, cmpB0: 40, cmpP0: 44, pcB0: 49, pcP0: 54 };
 const CALC_SET = [['batterBuff', 'H2'], ['pitcherBuff', 'H3'], ['catcherLead', 'H4'], ['tactic', 'P2'], ['winTeam', 'O4'], ['chaseTeam', 'P4']];
 const TM = { lock0: 20, syn0: 28, sd0: 37 };
@@ -273,7 +278,7 @@ const DBP_IN = [['s75', 'A', 'bool'], ['s180', 'B', 'bool'], ['s190', 'C', 'bool
 const CMP_B_IN = [['p', 'C'], ['c', 'D'], ['e', 'E']];
 const CMP_P_IN = [['role', 'C', 'str'], ['velo', 'D', 'num'], ['stuff', 'E', 'num'], ['control', 'F', 'num']];
 const PC_B_IN = BAT_IN.filter(([k]) => k !== 'pos' && k !== 'order');
-const PC_P_IN = [...PIT_IN.filter(([k]) => k !== 'pos'), ['role', 'N', 'str']];
+const PC_P_IN = [...PIT_IN.filter(([k]) => k !== 'pos'), ['role', 'P', 'str']];
 
 // 시트별 입력칸 목록: [시트, 덱 경로, 칸, 형식]
 function inputFields(deck) {
@@ -370,38 +375,39 @@ function buildCalc(deck, R, F) {
   sh.valid('P4', LIST(OPTIONS.chaseTeam));
 
   // ---- 타자 ----
-  const BHEAD = ['포지션', '타자이름', '보정스탯', '파워', '정확', '선구', '인내', '스킬점수', '흰존개수', '콜존개수', '풀스윙', '클러치', '각잠', '좌타', '발사각', '타순', 'POTM',
+  const BHEAD = ['포지션', '타자이름', '보정스탯', '파워', '정확', '선구', '인내', '스킬점수', '흰존개수', '콜존개수', '풀스윙', '클러치', '각잠', '좌타', '발사각', '타순', 'POTM', '가사', '저니',
     'POTM 보너스', '파워 (최종)', '정확 (최종)', '선구 (최종)', '인내 (최종)', '발사각 보너스', '유효 타순', '타순 배율', '총점 반영'];
-  const batterHead = (r0, head) => {
+  const headRow = (r0, head, c0) => {
     sh.row(r0, 'B', head, 'head');
-    sh.style(`D${r0}`, 'headC'); sh.style(`S${r0}:${colName(colIdx('B') + head.length - 1)}${r0}`, 'headC');
+    sh.style(`D${r0}`, 'headC'); sh.style(`${c0}${r0}:${colName(colIdx('B') + head.length - 1)}${r0}`, 'headC');
     sh.height(r0, 33);
   };
+  const DL = LIST(OPTIONS.debuff);
   sh.set(`B${b0 - 2}`, '타자', null, null, 'label'); sh.style(`B${b0 - 2}:C${b0 - 2}`, 'label'); sh.merge(`B${b0 - 2}:C${b0 - 2}`); sh.box(`B${b0 - 2}:C${b0 - 2}`);
-  batterHead(b0 - 1, BHEAD);
+  headRow(b0 - 1, BHEAD, 'U');
   // 타자 한 줄의 계산칸(POTM 보너스 · 최종 스탯 · 발사각 보너스)을 채우고 보정스탯 식을 돌려줌
   const batterRow = (rr, x) => {
-    sh.set('S' + rr, x.bonus, F.potm('R' + rr));
-    ['E', 'F', 'G', 'H'].forEach((c, k) => sh.set('TUVW'[k] + rr, [x.power, x.contact, x.eye, x.patience][k], `IF(${c}${rr}&""="",0,${c}${rr}+S${rr})`));
-    sh.set('X' + rr, x.launchBonus, F.launchBonus(`P${rr}`, `T${rr}`, `I${rr}`));
-    return `T${rr}+U${rr}*0.85+V${rr}*0.4+W${rr}*0.15+I${rr}-J${rr}*1.5-K${rr}*3+${F.grade('L' + rr, 2)}+${F.grade('M' + rr, 3)}+${F.grade('N' + rr, 4)}-IF(O${rr},4,0)+${F.buff('$H$2', 3)}+X${rr}`;
+    sh.set('U' + rr, x.bonus, F.potm('R' + rr));
+    ['E', 'F', 'G', 'H'].forEach((c, k) => sh.set('VWXY'[k] + rr, [x.power, x.contact, x.eye, x.patience][k], `IF(${c}${rr}&""="",0,${c}${rr}+U${rr})`));
+    sh.set('Z' + rr, x.launchBonus, F.launchBonus(`P${rr}`, `V${rr}`, `I${rr}`));
+    return `V${rr}+W${rr}*0.85+X${rr}*0.4+Y${rr}*0.15+I${rr}-J${rr}*1.5-K${rr}*3+${F.grade('L' + rr, 2)}+${F.grade('M' + rr, 3)}+${F.grade('N' + rr, 4)}-IF(O${rr},4,0)+${F.buff('$H$2', 3)}+Z${rr}+${F.debuff('S' + rr, 2)}+${F.debuff('T' + rr, 5)}`;
   };
   st.batters.forEach((b, i) => {
     const rr = bR(i), x = r.batters[i];
     BAT_IN.forEach(([k, c, t]) => sh.set(c + rr, inputValue(b[k], t)));
     sh.set('D' + rr, x.score, batterRow(rr, x), NUM);
-    sh.set('Y' + rr, x.order, F.validOrder('Q' + rr, `$Q$${b0}:$Q$${b9}`), '0');
-    const ab = [`T${rr}+${NAT}`, `(U${rr}+${NAT})*0.85`, `V${rr}*0.4`, `W${rr}*0.15`];
-    sh.set('AA' + rr, x.share, F.share(ab, `D${rr}`, `Y${rr}`), NUM);
-    sh.set('Z' + rr, x.weight, F.weight(`D${rr}`, `AA${rr}`, `Y${rr}`), '0.000');
+    sh.set('AA' + rr, x.order, F.validOrder('Q' + rr, `$Q$${b0}:$Q$${b9}`), '0');
+    const ab = [`V${rr}+${NAT}`, `(W${rr}+${NAT})*0.85`, `X${rr}*0.4`, `Y${rr}*0.15`];
+    sh.set('AC' + rr, x.share, F.share(ab, `D${rr}`, `AA${rr}`), NUM);
+    sh.set('AB' + rr, x.weight, F.weight(`D${rr}`, `AC${rr}`, `AA${rr}`), '0.000');
   });
   sh.style(`B${b0}:B${b9}`, 'pos'); sh.style(`C${b0}:C${b9}`, 'in'); sh.style(`D${b0}:D${b9}`, 'key');
-  sh.style(`E${b0}:R${b9}`, 'in'); sh.style(`S${b0}:AA${b9}`, 'calc');
-  sh.box(`B${b0 - 1}:AA${b0 - 1}`); sh.box(`B${b0}:AA${b9}`); sh.box(`D${b0 - 1}:D${b9 + 1}`);
+  sh.style(`E${b0}:T${b9}`, 'in'); sh.style(`U${b0}:AC${b9}`, 'calc');
+  sh.box(`B${b0 - 1}:AC${b0 - 1}`); sh.box(`B${b0}:AC${b9}`); sh.box(`D${b0 - 1}:D${b9 + 1}`);
   const sumB = b9 + 1;
   sh.set(`C${sumB}`, '타자 보정 합', null, null, 'pos');
-  sh.set(`D${sumB}`, r.batterSum, `SUM(AA${b0}:AA${b9})`, NUM, 'key');
-  const badCnt = `COUNTIF(Y${b0}:Y${b9},0)`;
+  sh.set(`D${sumB}`, r.batterSum, `SUM(AC${b0}:AC${b9})`, NUM, 'key');
+  const badCnt = `COUNTIF(AA${b0}:AA${b9},0)`;
   sh.style(`E${sumB}:P${sumB}`, 'note');
   sh.set(`E${sumB}`, r.orderStatus, `IF(${badCnt}>0,"🚨 타순 미입력·중복 "&${badCnt}&"명 (평균 배율 ×1.11로 계산)","✅ 타순 정상")`, null, 'note');
   sh.merge(`E${sumB}:P${sumB}`);
@@ -411,59 +417,57 @@ function buildCalc(deck, R, F) {
   sh.valid(`O${b0}:O${b9}`, OX01);
   sh.valid(`Q${b0}:Q${b9}`, '"1,2,3,4,5,6,7,8,9"');
   sh.valid(`R${b0}:R${b9}`, LIST(OPTIONS.potm));
+  sh.valid(`S${b0}:T${b9}`, DL);
 
   // ---- 투수 ----
-  const PHEAD = ['포지션', '투수이름', '보정스탯', '변화', '구위', '스킬점수', '장억', '침착', '각잠', '좌완', '제구', 'POTM',
+  const PHEAD = ['포지션', '투수이름', '보정스탯', '변화', '구위', '스킬점수', '장억', '침착', '각잠', '좌완', '제구', 'POTM', '가사', '저니',
     '역할', '보직', 'POTM 보너스', '변화 (최종)', '구위 (최종)', '제구 (최종)', '전술 보너스', '배율', '총점 반영'];
-  const pitcherHead = (r0, head) => {
-    sh.row(r0, 'B', head, 'head');
-    sh.style(`D${r0}`, 'headC'); sh.style(`N${r0}:${colName(colIdx('B') + head.length - 1)}${r0}`, 'headC');
-    sh.height(r0, 33);
-  };
   sh.set(`B${p0 - 2}`, '투수', null, null, 'label'); sh.style(`B${p0 - 2}:C${p0 - 2}`, 'label'); sh.merge(`B${p0 - 2}:C${p0 - 2}`); sh.box(`B${p0 - 2}:C${p0 - 2}`);
-  pitcherHead(p0 - 1, PHEAD);
+  headRow(p0 - 1, PHEAD, 'P');
   const pitcherScore = (rr, role) => {
     const w = F.pw(role), b = role === '불펜';
-    return `Q${rr}*${w.c}+R${rr}*${w.s}+S${rr}*${w.ctl}+G${rr}+${F.grade('H' + rr, b ? 6 : 5)}+${F.grade('I' + rr, b ? 8 : 7)}+${F.grade('J' + rr, 4)}+${F.buff('$H$3', b ? 5 : 4)}+${F.buff('$H$4', b ? 7 : 6)}`;
+    return `S${rr}*${w.c}+T${rr}*${w.s}+U${rr}*${w.ctl}+G${rr}+${F.grade('H' + rr, b ? 6 : 5)}+${F.grade('I' + rr, b ? 8 : 7)}+${F.grade('J' + rr, 4)}+${F.buff('$H$3', b ? 5 : 4)}+${F.buff('$H$4', b ? 7 : 6)}`
+      + `+${F.debuff('N' + rr, b ? 4 : 3)}+${F.debuff('O' + rr, b ? 7 : 6)}`;
   };
   const pitcherFinals = (rr, x) => {
-    sh.set('P' + rr, x.bonus, F.potm('M' + rr));
-    ['E', 'F', 'L'].forEach((c, k) => sh.set('QRS'[k] + rr, [x.stuff, x.velo, x.control][k], `IF(${c}${rr}&""="",0,${c}${rr}+P${rr})`));
+    sh.set('R' + rr, x.bonus, F.potm('M' + rr));
+    ['E', 'F', 'L'].forEach((c, k) => sh.set('STU'[k] + rr, [x.stuff, x.velo, x.control][k], `IF(${c}${rr}&""="",0,${c}${rr}+R${rr})`));
   };
   st.pitchers.forEach((p, i) => {
     const rr = pR(i), x = r.pitchers[i], role = i < 5 ? '선발' : '불펜';
     PIT_IN.forEach(([k, c, t]) => sh.set(c + rr, inputValue(p[k], t)));
-    sh.set('N' + rr, role);
+    sh.set('P' + rr, role);
     if (i >= 5 && i <= 10) {
-      sh.set('O' + rr, x.slotRole, `IFERROR(${F.bp(ROW, BP_COL.role + i - 5)}&"","")`);
-      sh.set('T' + rr, x.tactic, `IFERROR(${F.bp(ROW, `${BP_COL.b - 1}+${F.rpIdx('O' + rr)}`)},0)`);
-      sh.set('U' + rr, x.weight, `IFERROR(${F.bp(ROW, `${BP_COL.w - 1}+${F.rpIdx('O' + rr)}`)},0)`);
+      sh.set('Q' + rr, x.slotRole, `IFERROR(${F.bp(ROW, BP_COL.role + i - 5)}&"","")`);
+      sh.set('V' + rr, x.tactic, `IFERROR(${F.bp(ROW, `${BP_COL.b - 1}+${F.rpIdx('Q' + rr)}`)},0)`);
+      sh.set('W' + rr, x.weight, `IFERROR(${F.bp(ROW, `${BP_COL.w - 1}+${F.rpIdx('Q' + rr)}`)},0)`);
     } else {
-      sh.set('O' + rr, i < 5 ? '선발' : '마무리');
-      sh.set('T' + rr, 0);
-      sh.set('U' + rr, x.weight, i < 5 ? F.bp(ROW, `${BP_COL.sp - 1}+${F.rank(`$D$${p0}:$D$${pR(4)}`, `$D$${p0}`, 'D' + rr)}`) : F.bp(ROW, BP_COL.cp));
+      sh.set('Q' + rr, i < 5 ? '선발' : '마무리');
+      sh.set('V' + rr, 0);
+      sh.set('W' + rr, x.weight, i < 5 ? F.bp(ROW, `${BP_COL.sp - 1}+${F.rank(`$D$${p0}:$D$${pR(4)}`, `$D$${p0}`, 'D' + rr)}`) : F.bp(ROW, BP_COL.cp));
     }
     pitcherFinals(rr, x);
-    sh.set('D' + rr, x.score, `${pitcherScore(rr, role)}+T${rr}`, NUM);
-    sh.set('V' + rr, x.score * x.weight, `D${rr}*U${rr}`, NUM);
+    sh.set('D' + rr, x.score, `${pitcherScore(rr, role)}+V${rr}`, NUM);
+    sh.set('X' + rr, x.score * x.weight, `D${rr}*W${rr}`, NUM);
   });
   sh.style(`B${p0}:B${p11}`, 'pos'); sh.style(`C${p0}:C${p11}`, 'in'); sh.style(`D${p0}:D${p11}`, 'key');
-  sh.style(`E${p0}:M${p11}`, 'in'); sh.style(`N${p0}:V${p11}`, 'calc');
-  sh.box(`B${p0 - 1}:V${p0 - 1}`); sh.box(`B${p0}:V${pR(4)}`); sh.box(`B${pR(5)}:V${pR(10)}`); sh.box(`B${p11}:V${p11}`); sh.box(`D${p0 - 1}:D${p11}`);
+  sh.style(`E${p0}:O${p11}`, 'in'); sh.style(`P${p0}:X${p11}`, 'calc');
+  sh.box(`B${p0 - 1}:X${p0 - 1}`); sh.box(`B${p0}:X${pR(4)}`); sh.box(`B${pR(5)}:X${pR(10)}`); sh.box(`B${p11}:X${p11}`); sh.box(`D${p0 - 1}:D${p11}`);
   const sp = F.bp(ROW, BP_COL.spSum), rp = F.bp(ROW, BP_COL.rpSum);
   const sumP = p11 + 1;
-  [['투수 보정 합', r.pitcherSum, `D${sumP + 1}+D${sumP + 2}+D${sumP + 3}`], ['선발 보정 합', r.starterSum, `SUM(V${p0}:V${pR(4)})`],
-    ['중계 보정 합', r.relieverSum, `SUM(V${pR(5)}:V${pR(10)})`], ['마무리 보정 합', r.closerSum, `V${p11}`]]
+  [['투수 보정 합', r.pitcherSum, `D${sumP + 1}+D${sumP + 2}+D${sumP + 3}`], ['선발 보정 합', r.starterSum, `SUM(X${p0}:X${pR(4)})`],
+    ['중계 보정 합', r.relieverSum, `SUM(X${pR(5)}:X${pR(10)})`], ['마무리 보정 합', r.closerSum, `X${p11}`]]
     .forEach(([l, v, f], j) => { sh.set(`C${sumP + j}`, l, null, null, 'pos'); sh.set(`D${sumP + j}`, v, f, NUM, 'key'); });
   sh.box(`C${sumP}:D${sumP + 3}`);
   sh.valid(`H${p0}:I${p11}`, LIST(OPTIONS.sr));
   sh.valid(`J${p0}:J${p11}`, LIST(OPTIONS.gakjamCalc));
   sh.valid(`K${p0}:K${p11}`, OX01);
   sh.valid(`M${p0}:M${p11}`, LIST(OPTIONS.potm));
+  sh.valid(`N${p0}:O${p11}`, DL);
 
   // ---- 오른쪽 점수 패널 (타자점수 · 투수점수) ----
   const D = `$D$${b0}:$D$${b9}`;
-  const px = 'X', py = 'Y', pz = 'Z', t0 = p0;
+  const [px, py, pz] = CALC_PANEL, t0 = p0;
   sh.set(`${px}${t0}`, '타자점수', null, null, 'labelB');
   sh.style(`${px}${t0 + 1}:${px}${t0 + 3}`, 'key'); sh.set(`${px}${t0 + 1}`, r.batterAvg, `D${sumB}/${_x.BAT_W_SUM}`, NUM, 'key'); sh.merge(`${px}${t0 + 1}:${px}${t0 + 3}`);
   [['코어 (3)', r.groups.core, `(LARGE(${D},1)+LARGE(${D},2)+LARGE(${D},3))/3`], ['상위 (2)', r.groups.upper, `(LARGE(${D},4)+LARGE(${D},5))/2`],
@@ -503,50 +507,52 @@ function buildCalc(deck, R, F) {
   // ---- 선수 비교 (추가, 1번 대비 차이) ----
   const pc = st.playerCmp || { b: [], p: [] };
   secTitle(C.pcB0 - 2, '선수 비교 (1번 대비)');
-  const pcbHead = [...BHEAD.slice(0, 15), '', 'POTM', ...BHEAD.slice(17, 23), '1번 대비'];
+  const pcbHead = [...BHEAD.slice(0, 15), '', ...BHEAD.slice(16, 25), '1번 대비'];
   pcbHead[0] = '';
-  batterHead(C.pcB0 - 1, pcbHead);
+  headRow(C.pcB0 - 1, pcbHead, 'U');
   const bOn = pc.b.map((b) => !!(b.power || b.contact || b.eye || b.patience));
   pc.b.forEach((b, i) => {
     const rr = C.pcB0 + i, x = r.playerCmp.b[i];
     sh.set('B' + rr, `타자 ${i + 1}`);
     PC_B_IN.forEach(([k, c, t]) => sh.set(c + rr, inputValue(b[k], t)));
     sh.set('D' + rr, bOn[i] ? x.score : '', `IF(OR(E${rr}<>0,F${rr}<>0,G${rr}<>0,H${rr}<>0),${batterRow(rr, x)},"")`, NUM);
-    if (i) sh.set('Y' + rr, bOn[0] && bOn[i] ? x.score - r.playerCmp.b[0].score : '', `IF(AND(ISNUMBER(D${C.pcB0}),ISNUMBER(D${rr})),D${rr}-D${C.pcB0},"")`, NUM);
+    if (i) sh.set('AA' + rr, bOn[0] && bOn[i] ? x.score - r.playerCmp.b[0].score : '', `IF(AND(ISNUMBER(D${C.pcB0}),ISNUMBER(D${rr})),D${rr}-D${C.pcB0},"")`, NUM);
   });
   const pb1 = C.pcB0 + 2;
   sh.style(`B${C.pcB0}:B${pb1}`, 'pos'); sh.style(`C${C.pcB0}:C${pb1}`, 'in'); sh.style(`D${C.pcB0}:D${pb1}`, 'key');
-  sh.style(`E${C.pcB0}:R${pb1}`, 'in'); sh.style(`Q${C.pcB0}:Q${pb1}`, 'pos'); sh.style(`S${C.pcB0}:Y${pb1}`, 'calc');
-  sh.box(`B${C.pcB0 - 1}:Y${C.pcB0 - 1}`); sh.box(`B${C.pcB0}:Y${pb1}`);
+  sh.style(`E${C.pcB0}:T${pb1}`, 'in'); sh.style(`Q${C.pcB0}:Q${pb1}`, 'pos'); sh.style(`U${C.pcB0}:AA${pb1}`, 'calc');
+  sh.box(`B${C.pcB0 - 1}:AA${C.pcB0 - 1}`); sh.box(`B${C.pcB0}:AA${pb1}`);
   sh.valid(`L${C.pcB0}:M${pb1}`, LIST(OPTIONS.sr));
   sh.valid(`N${C.pcB0}:N${pb1}`, LIST(OPTIONS.gakjamCalc));
   sh.valid(`O${C.pcB0}:O${pb1}`, OX01);
   sh.valid(`R${C.pcB0}:R${pb1}`, LIST(OPTIONS.potm));
+  sh.valid(`S${C.pcB0}:T${pb1}`, DL);
 
-  const pcpHead = [...PHEAD.slice(0, 12), '역할', '1번 대비', ...PHEAD.slice(14, 18)];
+  const pcpHead = [...PHEAD.slice(0, 14), '역할', '1번 대비', ...PHEAD.slice(16, 20)];
   pcpHead[0] = '';
-  sh.row(C.pcP0 - 1, 'B', pcpHead, 'head'); sh.style(`D${C.pcP0 - 1}`, 'headC'); sh.style(`O${C.pcP0 - 1}:S${C.pcP0 - 1}`, 'headC'); sh.height(C.pcP0 - 1, 33);
+  headRow(C.pcP0 - 1, pcpHead, 'Q');
   const pOn = pc.p.map((p) => !!(p.stuff || p.velo));
   pc.p.forEach((p, i) => {
     const rr = C.pcP0 + i, x = r.playerCmp.p[i];
     sh.set('B' + rr, `투수 ${i + 1}`);
     PC_P_IN.forEach(([k, c, t]) => sh.set(c + rr, inputValue(p[k], t)));
     pitcherFinals(rr, x);
-    sh.set('D' + rr, pOn[i] ? x.score : '', `IF(OR(E${rr}<>0,F${rr}<>0),IF(${isBullF(`TRIM(N${rr})`)},${pitcherScore(rr, '불펜')},${pitcherScore(rr, '선발')}),"")`, NUM);
-    if (i) sh.set('O' + rr, pOn[0] && pOn[i] ? x.score - r.playerCmp.p[0].score : '', `IF(AND(ISNUMBER(D${C.pcP0}),ISNUMBER(D${rr})),D${rr}-D${C.pcP0},"")`, NUM);
+    sh.set('D' + rr, pOn[i] ? x.score : '', `IF(OR(E${rr}<>0,F${rr}<>0),IF(${isBullF(`TRIM(P${rr})`)},${pitcherScore(rr, '불펜')},${pitcherScore(rr, '선발')}),"")`, NUM);
+    if (i) sh.set('Q' + rr, pOn[0] && pOn[i] ? x.score - r.playerCmp.p[0].score : '', `IF(AND(ISNUMBER(D${C.pcP0}),ISNUMBER(D${rr})),D${rr}-D${C.pcP0},"")`, NUM);
   });
   const pp1 = C.pcP0 + 2;
   sh.style(`B${C.pcP0}:B${pp1}`, 'pos'); sh.style(`C${C.pcP0}:C${pp1}`, 'in'); sh.style(`D${C.pcP0}:D${pp1}`, 'key');
-  sh.style(`E${C.pcP0}:N${pp1}`, 'in'); sh.style(`O${C.pcP0}:S${pp1}`, 'calc');
-  sh.box(`B${C.pcP0 - 1}:S${C.pcP0 - 1}`); sh.box(`B${C.pcP0}:S${pp1}`);
+  sh.style(`E${C.pcP0}:P${pp1}`, 'in'); sh.style(`Q${C.pcP0}:U${pp1}`, 'calc');
+  sh.box(`B${C.pcP0 - 1}:U${C.pcP0 - 1}`); sh.box(`B${C.pcP0}:U${pp1}`);
   sh.valid(`H${C.pcP0}:I${pp1}`, LIST(OPTIONS.sr));
   sh.valid(`J${C.pcP0}:J${pp1}`, LIST(OPTIONS.gakjamCalc));
   sh.valid(`K${C.pcP0}:K${pp1}`, OX01);
   sh.valid(`M${C.pcP0}:M${pp1}`, LIST(OPTIONS.potm));
-  sh.valid(`N${C.pcP0}:N${pp1}`, LIST(OPTIONS.pitcherRole));
+  sh.valid(`N${C.pcP0}:O${pp1}`, DL);
+  sh.valid(`P${C.pcP0}:P${pp1}`, LIST(OPTIONS.pitcherRole));
 
   for (let rr = 2; rr <= pp1 + 1; rr++) if (!sh.heights[rr]) sh.height(rr, 16.5);
-  return sh.finish([3.25, 9.5, 15.13, 9.5, ...Array(14).fill(10.75), 11, ...Array(5).fill(10.75), 10.75, 10.75, 10.75]);
+  return sh.finish([3.25, 9.5, 15.13, 9.5, ...Array(26).fill(10.75)]);
 }
 
 
@@ -955,7 +961,7 @@ export function buildWorkbook(deck, who = '') {
   sum.box('B5:G6');
   sum.row(8, 'B', ['', '총 보정', '타자 합', '투수 합', '타자 평균', '투수 평균'], 'head');
   sum.set('B9', '덱 보정 계산기', null, null, 'label');
-  const calcA = [`E2`, `D${C.bat0 + 9}`, `D${C.pit0 + 12}`, `X${C.pit0 + 1}`, `X${C.pit0 + 5}`];
+  const calcA = [`E2`, `D${C.bat0 + 9}`, `D${C.pit0 + 12}`, `${CALC_PANEL[0]}${C.pit0 + 1}`, `${CALC_PANEL[0]}${C.pit0 + 5}`];
   calcA.forEach((a, j) => sum.set('CDEFG'[j] + 9, [c.total, c.batterSum, c.pitcherSum, c.batterAvg, c.pitcherAvg][j], sref(SH.calc, a), j ? NUM : null, j ? 'key' : 'totalS'));
   sum.set('B10', '덱 보정 관리기', null, null, 'label');
   ['E3', 'E4', 'E5', 'E6', 'E7'].forEach((a, j) => sum.set('CDEFG'[j] + 10, [m.total, m.batterSum, m.pitcherSum, m.batterAvg, m.pitcherAvg][j], sref(SH.team, a), j ? NUM : null, j ? 'key' : 'totalS'));
